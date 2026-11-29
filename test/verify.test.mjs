@@ -70,3 +70,115 @@ test('glob runs many specs and aggregates a FAIL when any fails', () => {
   assert.ok(names.includes('buggy.json'));
   assert.ok(names.includes('fixed.json'));
 });
+
+import { writeFileSync, existsSync, readFileSync } from 'node:fs';
+
+function smokeSpec(extra) {
+  const dir = mkdtempSync(join(tmpdir(), 'dshv-noassert-'));
+  const file = join(dir, 'spec.json');
+  writeFileSync(file, JSON.stringify({
+    ...extra,
+    steps: [{ action: 'goto', url: 'data:text/html,<h1>hi</h1>' }, { action: 'wait', ms: 10 }],
+  }));
+  return { file, dir };
+}
+
+test('a spec with no expect_* step fails instead of passing', () => {
+  const { file, dir } = smokeSpec({});
+  const r = run(['--spec', file, '--out', dir, '--json']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.equal(out.verdict, 'FAIL');
+  assert.ok(out.specs[0].failed.some((f) => f.action === 'no_assertions'));
+});
+
+test('allowNoAssertions: true lets a smoke-only spec pass', () => {
+  const { file, dir } = smokeSpec({ allowNoAssertions: true });
+  const r = run(['--spec', file, '--out', dir, '--json']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(JSON.parse(r.stdout.trim().split('\n').pop()).verdict, 'PASS');
+});
+
+function asyncSpec(steps) {
+  const dir = mkdtempSync(join(tmpdir(), 'dshv-async-'));
+  const html = '<h1 id="t">loading</h1><script>setTimeout(()=>{document.getElementById("t").textContent="ready"},300)</script>';
+  const file = join(dir, 'spec.json');
+  writeFileSync(file, JSON.stringify({ steps: [{ action: 'goto', url: 'data:text/html,' + encodeURIComponent(html) }, ...steps] }));
+  return { file, dir };
+}
+
+test('expect_text retries until async content appears', () => {
+  const { file, dir } = asyncSpec([{ action: 'expect_text', selector: '#t', text: 'ready', exact: true }]);
+  const r = run(['--spec', file, '--out', dir, '--json']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('expect_text still fails after its timeout when content never appears', () => {
+  const { file, dir } = asyncSpec([{ action: 'expect_text', selector: '#t', text: 'never', timeout: 600 }]);
+  const r = run(['--spec', file, '--out', dir, '--json']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+});
+
+test('a failing run saves failure.png and references it in the report; a passing run does not', () => {
+  const badOut = mkdtempSync(join(tmpdir(), 'dshv-t-'));
+  const bad = run(['--spec', 'demo/buggy.json', '--out', badOut]);
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.ok(existsSync(join(badOut, 'failure.png')), 'failure.png must exist after a failed run');
+  assert.match(readFileSync(join(badOut, 'report.html'), 'utf8'), /failure\.png/);
+
+  const goodOut = mkdtempSync(join(tmpdir(), 'dshv-t-'));
+  const good = run(['--spec', 'demo/fixed.json', '--out', goodOut]);
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  assert.equal(existsSync(join(goodOut, 'failure.png')), false);
+});
+
+test('new actions work, viewport is configurable, and ${ENV} secrets never reach the report', () => {
+  const html = '<input id="u"><input id="cb" type="checkbox"><select id="s"><option value="a">A</option><option value="b">B</option></select>'
+    + '<button id="h" onmouseover="this.dataset.hot=1">h</button><ul><li>1</li><li>2</li></ul><div id="w"></div>'
+    + '<script>document.getElementById("w").textContent=innerWidth</script>';
+  const dir = mkdtempSync(join(tmpdir(), 'dshv-act-'));
+  const file = join(dir, 'spec.json');
+  writeFileSync(file, JSON.stringify({
+    viewport: { width: 500, height: 600 },
+    steps: [
+      { action: 'goto', url: 'data:text/html,' + encodeURIComponent(html) },
+      { action: 'fill', selector: '#u', text: '${DSHV_TEST_SECRET}' },
+      { action: 'expect_value', selector: '#u', value: '${DSHV_TEST_SECRET}' },
+      { action: 'check', selector: '#cb' },
+      { action: 'select', selector: '#s', value: 'b' },
+      { action: 'expect_value', selector: '#s', value: 'b' },
+      { action: 'hover', selector: '#h' },
+      { action: 'expect_attribute', selector: '#h', name: 'data-hot', value: '1' },
+      { action: 'press', selector: '#u', key: 'End' },
+      { action: 'expect_visible', selector: '#h' },
+      { action: 'expect_visible', selector: '#nope', present: false, timeout: 300 },
+      { action: 'expect_count', selector: 'li', count: 2 },
+      { action: 'expect_text', selector: '#w', text: '500', exact: true },
+    ],
+  }));
+  const prev = process.env.DSHV_TEST_SECRET;
+  process.env.DSHV_TEST_SECRET = 's3cret-value-xyz';
+  try {
+    const out = join(dir, 'out');
+    const r = run(['--spec', file, '--out', out, '--json']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const report = readFileSync(join(out, 'report.html'), 'utf8');
+    assert.ok(!report.includes('s3cret-value-xyz'), 'secret must not appear in the report');
+    assert.ok(!r.stdout.includes('s3cret-value-xyz'), 'secret must not appear in stdout');
+    delete process.env.DSHV_TEST_SECRET;
+    const r2 = run(['--spec', file, '--out', join(dir, 'out2'), '--json']);
+    assert.equal(r2.status, 1, 'an unset env var must fail the step');
+    assert.match(r2.stdout, /DSHV_TEST_SECRET is not set/);
+  } finally {
+    if (prev === undefined) delete process.env.DSHV_TEST_SECRET; else process.env.DSHV_TEST_SECRET = prev;
+  }
+});
+
+test('environment/config errors exit 2 with verdict ERROR, not 1', () => {
+  const r = run(['--spec', 'demo/fixed.json', '--browser', 'nope', '--out', mkdtempSync(join(tmpdir(), 'dshv-t-')), '--json']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.equal(out.verdict, 'ERROR');
+  assert.equal(out.specs[0].verdict, 'ERROR');
+  assert.ok(out.specs[0].failed.some((f) => f.action === 'infra_error'));
+});

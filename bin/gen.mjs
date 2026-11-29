@@ -8,6 +8,8 @@ export const ACTIONS = [
   'expect_text', 'expect_class', 'capture_style', 'expect_style_changed',
   'expect_url_contains', 'expect_navigation',
   'expect_console_errors', 'expect_network_errors', 'screenshot',
+  'hover', 'press', 'select', 'check',
+  'expect_visible', 'expect_count', 'expect_value', 'expect_attribute',
 ];
 
 const SYSTEM = `You draft browser acceptance checklists for AI-agent deliverables. You only WRITE the checklist; a deterministic headless browser EXECUTES it — you never judge the outcome.
@@ -25,7 +27,16 @@ Output strictly one JSON object with "title" and "steps". Each step: {"action": 
 - expect_console_errors: present (false = assert no console errors; include this)
 - expect_network_errors: present (false = assert no failed requests; include this)
 - screenshot: name
+- hover: selector
+- press: key, selector (optional)
+- select: selector, value
+- check: selector, checked (optional bool)
+- expect_visible: selector, present (optional bool)
+- expect_count: selector, count (number)
+- expect_value: selector, value
+- expect_attribute: selector, name, value (optional)
 Rules:
+- Always include at least one expect_* step; a checklist with no assertions is rejected.
 - Selectors come from the provided page facts; prefer stable ids/roles/button text.
 - Cover the user's requirements; if none given, check: page loads, key content present, main interactions work, no console/network errors.
 - To verify a style change (e.g. dark mode toggle), always pair capture_style (before) with expect_style_changed (after) on the same element/prop/var.

@@ -23,10 +23,16 @@ options:
   --headed        run with a visible browser
   --browser <b>   chromium | firefox | webkit (default: chromium; overrides spec.browser)
   --update-baselines  refresh screenshot baselines instead of failing
+  --baseline-dir <dir>  where baselines live (default: <out>/baselines); one subfolder per browser
+  --ci            strict mode: a missing screenshot baseline FAILS instead of being auto-created
   --json          print a machine-readable verdict object to stdout
+
+exit codes: 0 all passed | 1 acceptance failed | 2 environment/config error
   --help          show this help
 
 actions:
+  hover press select check expect_visible expect_count expect_value expect_attribute
+  (spec.viewport {width,height}; fill/select values support \${ENV_VAR})
   goto wait click fill expect_text expect_class capture_style
   expect_style_changed expect_url_contains expect_navigation
   expect_console_errors expect_network_errors screenshot
@@ -59,17 +65,21 @@ function globToRegExp(glob) {
   return new RegExp('^' + out + '$');
 }
 
-async function expandSpecPaths(pattern) {
-  if (!/[*?[]/.test(pattern)) return [pattern];
-  const rx = globToRegExp(pattern);
-  const star = pattern.indexOf('*');
-  const root = pattern.slice(0, star).split(sep).slice(0, -1).join(sep) || '.';
+export async function expandSpecPaths(pattern) {
+  // Normalise to forward slashes so matching is identical on Windows and POSIX.
+  const pat = sep === '\\' ? pattern.replace(/\\/g, '/') : pattern;
+  if (!/[*?[]/.test(pat)) return [pattern];
+  const rx = globToRegExp(pat);
+  const firstMeta = pat.search(/[*?[]/);
+  const slash = pat.lastIndexOf('/', firstMeta);
+  const root = slash === -1 ? '.' : (slash === 0 ? '/' : pat.slice(0, slash));
   const found = [];
   async function walk(dir) {
     let entries;
     try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
-      const p = join(dir, e.name);
+      if (e.isDirectory() && (e.name === 'node_modules' || e.name === '.git')) continue;
+      const p = dir === '.' ? e.name : (dir.endsWith('/') ? dir + e.name : dir + '/' + e.name);
       if (e.isDirectory()) await walk(p);
       else if (rx.test(p)) found.push(p);
     }
@@ -102,7 +112,7 @@ export function comparePng(bufA, bufB, { tolerance = 10 } = {}) {
   const a = PNG.sync.read(bufA);
   const b = PNG.sync.read(bufB);
   if (a.width !== b.width || a.height !== b.height) {
-    return { diffRatio: 1, diffPng: null, note: `size ${a.width}x${a.height} vs ${b.width}x${b.height}` };
+    return { diffRatio: 1, diffPixels: Math.max(a.width * a.height, b.width * b.height), diffPng: null, note: `size ${a.width}x${a.height} vs ${b.width}x${b.height}` };
   }
   let diffPixels = 0;
   const diff = new PNG({ width: a.width, height: a.height });
@@ -116,7 +126,7 @@ export function comparePng(bufA, bufB, { tolerance = 10 } = {}) {
       diff.data[i + 3] = 0;
     }
   }
-  return { diffRatio: diffPixels / (a.width * a.height), diffPng: PNG.sync.write(diff) };
+  return { diffRatio: diffPixels / (a.width * a.height), diffPixels, diffPng: PNG.sync.write(diff) };
 }
 
 async function snap(page, step) {
@@ -128,21 +138,48 @@ async function snap(page, step) {
 
 const BROWSERS = { chromium, firefox, webkit };
 
-export async function runOne(specPath, outDir, { headed, url, updateBaselines, browser: browserName } = {}) {
+// Replace ${NAME} with process.env.NAME at execution time only; the original placeholder
+// stays in results/reports so secrets never leak. Unset variables fail by name, never by value.
+function expandEnv(s) {
+  return String(s).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name) => {
+    if (process.env[name] === undefined) throw new Error(`environment variable ${name} is not set`);
+    return process.env[name];
+  });
+}
+
+// Retry a boolean check until it holds or the timeout elapses (default 3000ms).
+async function poll(timeoutMs, check) {
+  const deadline = Date.now() + (timeoutMs ?? 3000);
+  for (;;) {
+    if (await check()) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+export async function runOne(specPath, outDir, { headed, url, updateBaselines, browser: browserName, baselineDir, strictBaselines } = {}) {
   const spec = JSON.parse(await readFile(specPath, 'utf8'));
-  const engine = BROWSERS[browserName || spec.browser || 'chromium'];
+  const engineName = browserName || spec.browser || 'chromium';
+  const engine = BROWSERS[engineName];
   if (!engine) throw new Error(`unknown browser "${browserName || spec.browser}" (chromium | firefox | webkit)`);
   const served = spec.serve ? await serveDir(spec.serve) : null;
   const base = served ? served.url : (url || spec.base || 'http://localhost');
   const results = [];
   let browser = null;
+  // Baselines live per browser so chromium/firefox/webkit never overwrite each other.
+  // Default stays <out>/baselines (back-compat); --baseline-dir moves them somewhere committable.
+  const baseDir = join(baselineDir ? resolve(baselineDir) : join(outDir, 'baselines'), engineName);
+  const strict = !!(strictBaselines || spec.strictBaselines);
 
   const fail = (step, msg) => results.push({ ...step, ok: false, detail: msg });
   const pass = (step, detail) => results.push({ ...step, ok: true, detail: detail || 'ok' });
 
+  let page = null;
+  let failureShot = null;
   try {
     browser = await engine.launch({ headless: !headed });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const vp = spec.viewport || {};
+    page = await browser.newPage({ viewport: { width: vp.width || 1280, height: vp.height || 800 } });
     const consoleErrors = [];
     const networkErrors = [];
     page.on('pageerror', (e) => { results.push({ action: 'pageerror', ok: false, detail: String(e) }); });
@@ -160,20 +197,74 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           for (let i = 0; i < n; i++) { await page.click(step.selector); await page.waitForTimeout(80); }
           pass(step, `${n}x ${step.selector}`);
         }
-        else if (a === 'fill') { await page.fill(step.selector, step.text); pass(step, step.selector); }
+        else if (a === 'fill') { await page.fill(step.selector, expandEnv(step.text)); pass(step, step.selector); }
+        else if (a === 'hover') { await page.hover(step.selector); pass(step, step.selector); }
+        else if (a === 'press') {
+          if (!step.key) fail(step, 'press needs "key"');
+          else {
+            if (step.selector) await page.press(step.selector, step.key); else await page.keyboard.press(step.key);
+            pass(step, `${step.key}${step.selector ? ' on ' + step.selector : ''}`);
+          }
+        }
+        else if (a === 'select') { await page.selectOption(step.selector, expandEnv(step.value)); pass(step, `${step.selector} = ${step.value}`); }
+        else if (a === 'check') {
+          if (step.checked === false) await page.uncheck(step.selector); else await page.check(step.selector);
+          pass(step, `${step.checked === false ? 'unchecked' : 'checked'} ${step.selector}`);
+        }
+        else if (a === 'expect_visible') {
+          const want = step.present !== false;
+          let vis = false;
+          const ok = await poll(step.timeout, async () => {
+            vis = await page.locator(step.selector).first().isVisible().catch(() => false);
+            return vis === want;
+          });
+          (ok ? pass : fail)(step, `visible=${vis} want ${want}`);
+        }
+        else if (a === 'expect_count') {
+          if (typeof step.count !== 'number') fail(step, 'expect_count needs a numeric "count"');
+          else {
+            let n = -1;
+            const ok = await poll(step.timeout, async () => { n = await page.locator(step.selector).count(); return n === step.count; });
+            (ok ? pass : fail)(step, `count=${n} want ${step.count}`);
+          }
+        }
+        else if (a === 'expect_value') {
+          const raw = String(step.value);
+          const want = expandEnv(raw);
+          const masked = raw !== want; // value came from ${ENV}: never print it
+          let v = null;
+          const ok = await poll(step.timeout, async () => { v = await page.locator(step.selector).first().inputValue({ timeout: 500 }).catch(() => null); return v === want; });
+          (ok ? pass : fail)(step, masked ? `value ${ok ? 'matches' : 'differs from'} ${raw}` : `value="${v}" want "${raw}"`);
+        }
+        else if (a === 'expect_attribute') {
+          if (!step.name) fail(step, 'expect_attribute needs "name"');
+          else {
+            let v = null;
+            const ok = await poll(step.timeout, async () => {
+              v = await page.locator(step.selector).first().getAttribute(step.name, { timeout: 500 }).catch(() => null);
+              return step.value === undefined ? v !== null : v === String(step.value);
+            });
+            (ok ? pass : fail)(step, `${step.name}="${v}"${step.value !== undefined ? ` want "${step.value}"` : ' want present'}`);
+          }
+        }
         else if (a === 'expect_text') {
-          const el = await page.locator(step.selector).first();
-          const text = (await el.textContent()).trim();
           const target = String(step.text).trim();
-          const ok = step.exact ? text === target : text.includes(target);
+          let text = '';
+          const ok = await poll(step.timeout, async () => {
+            text = ((await page.locator(step.selector).first().textContent({ timeout: 500 }).catch(() => null)) || '').trim();
+            return step.exact ? text === target : text.includes(target);
+          });
           (ok ? pass : fail)(step, `got "${text}"`);
         }
         else if (a === 'expect_class') {
-          const el = await page.locator(step.selector).first();
-          const cls = await el.getAttribute('class');
-          const present = String(step.class).split(/\s+/).every((c) => cls && cls.split(/\s+/).includes(c));
           const want = step.present !== false;
-          (present === want ? pass : fail)(step, `class="${cls}" want ${want ? 'has' : 'lacks'} "${step.class}"`);
+          let cls = null;
+          const ok = await poll(step.timeout, async () => {
+            cls = await page.locator(step.selector).first().getAttribute('class', { timeout: 500 }).catch(() => null);
+            const present = String(step.class).split(/\s+/).every((c) => cls && cls.split(/\s+/).includes(c));
+            return present === want;
+          });
+          (ok ? pass : fail)(step, `class="${cls}" want ${want ? 'has' : 'lacks'} "${step.class}"`);
         }
         else if (a === 'capture_style') {
           const val = await page.locator(step.selector).first().evaluate((el, prop) => getComputedStyle(el)[prop], step.prop);
@@ -186,7 +277,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           (before !== now ? pass : fail)(step, `before "${before}" now "${now}"`);
         }
         else if (a === 'expect_url_contains') {
-          const ok = page.url().includes(step.text);
+          const ok = await poll(step.timeout, async () => page.url().includes(step.text));
           (ok ? pass : fail)(step, page.url());
         }
         else if (a === 'expect_navigation') {
@@ -217,32 +308,34 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
         else if (a === 'capture_baseline') {
           const png = await snap(page, step);
           const name = (step.name || `baseline-${results.length}`).replace(/[^\w.-]/g, '_');
-          const baseDir = join(outDir, 'baselines');
           await mkdir(baseDir, { recursive: true });
           await writeFile(join(baseDir, name + '.png'), png);
           pass(step, name + '.png');
         }
         else if (a === 'expect_screenshot') {
           const name = (step.name || `shot-${results.length}`).replace(/[^\w.-]/g, '_');
-          const baseDir = join(outDir, 'baselines');
           const basePath = join(baseDir, name + '.png');
           const png = await snap(page, step);
-          await mkdir(baseDir, { recursive: true });
-          if (updateBaselines || !(await stat(basePath).catch(() => null))) {
+          const exists = await stat(basePath).catch(() => null);
+          if (!updateBaselines && !exists && strict) {
+            fail(step, `baseline missing: ${basePath} (strict mode; create it with --update-baselines and commit it)`);
+          } else if (updateBaselines || !exists) {
+            await mkdir(baseDir, { recursive: true });
             await writeFile(basePath, png);
             pass(step, updateBaselines ? 'baseline updated' : 'baseline created');
           } else {
             const base = await readFile(basePath);
             const c = comparePng(base, png, { tolerance: step.tolerance ?? 10 });
             const threshold = step.threshold ?? 0.01;
-            if (c.diffRatio <= threshold) {
-              pass(step, `diff ${(c.diffRatio * 100).toFixed(2)}% <= ${(threshold * 100).toFixed(2)}%`);
+            const overPixels = step.maxDiffPixels != null && c.diffPixels > step.maxDiffPixels;
+            if (c.diffRatio <= threshold && !overPixels) {
+              pass(step, `diff ${(c.diffRatio * 100).toFixed(2)}% (${c.diffPixels}px) within limits`);
             } else {
               const diffDir = join(outDir, 'diffs');
               await mkdir(diffDir, { recursive: true });
               const diffRel = 'diffs/' + name + '-diff.png';
               await writeFile(join(outDir, diffRel), c.diffPng || Buffer.from(''));
-              fail(step, `diff ${(c.diffRatio * 100).toFixed(2)}% > ${(threshold * 100).toFixed(2)}% (${c.note || diffRel})`);
+              fail(step, `diff ${(c.diffRatio * 100).toFixed(2)}% (${c.diffPixels}px) exceeds limit (max ${(threshold * 100).toFixed(2)}%${step.maxDiffPixels != null ? `, ${step.maxDiffPixels}px` : ''}) (${c.note || diffRel})`);
               results[results.length - 1].diff = diffRel;
             }
           }
@@ -253,8 +346,22 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
       }
     }
   } finally {
+    // Capture the page state at the moment of failure so the report can show it.
+    if (page && results.some((r) => !r.ok)) {
+      try {
+        await mkdir(outDir, { recursive: true });
+        await writeFile(join(outDir, 'failure.png'), await page.screenshot({ fullPage: true, timeout: 5000 }));
+        failureShot = 'failure.png';
+      } catch {}
+    }
     if (browser) await browser.close().catch(() => {});
     if (served) served.close();
+  }
+
+  // A spec that asserts nothing proves nothing: refuse to call it a PASS.
+  const assertionCount = results.filter((r) => /^expect_/.test(r.action)).length;
+  if (assertionCount === 0 && !spec.allowNoAssertions) {
+    results.push({ action: 'no_assertions', ok: false, detail: 'spec has no expect_* step, so nothing was verified (set "allowNoAssertions": true to allow a smoke-only spec)' });
   }
 
   const passed = results.filter((r) => r.ok).length;
@@ -299,6 +406,7 @@ code{background:#1c212e;padding:1px 6px;border-radius:5px;font-size:12px}
 <h1>dsh-verify · 独立验收报告</h1>
 <div class="summary">${esc(spec.title || specPath)} · ${total} 步 · ${passed}/${total} 通过 · ${new Date().toISOString().slice(0,19).replace('T',' ')}</div>
 <div class="banner ${ok ? 'ok' : 'no'}"><span class="big">${ok ? '✅ 验收通过' : '❌ 验收未通过'}</span> — Agent 自测不可信，真实浏览器说了算。</div>
+${failureShot ? `<div class="row fail"><div class="meta"><code>failure.png</code><div class="detail">页面在失败时的状态 / page state at failure</div></div><img class="shot" src="${failureShot}" alt="failure"></div>` : ''}
 ${rows}
 </div></body></html>`;
 
@@ -331,33 +439,39 @@ async function main() {
 
   for (const sp of specPaths) {
     const specOut = multi ? join(outDir, basename(sp).replace(/\.json$/, '')) : outDir;
-    const r = await runOne(sp, specOut, { headed: has('headed'), url: arg('url'), updateBaselines: has('update-baselines'), browser: arg('browser') });
+    let r;
+    try {
+      r = await runOne(sp, specOut, { headed: has('headed'), url: arg('url'), updateBaselines: has('update-baselines'), browser: arg('browser'), baselineDir: arg('baseline-dir'), strictBaselines: has('ci') });
+    } catch (e) {
+      // Environment/config problem (browser missing, bad spec JSON, ...): not an acceptance failure.
+      r = { name: basename(sp), ok: false, infra: true, passed: 0, total: 0, report: null,
+        failed: [{ action: 'infra_error', selector: null, detail: String((e && e.message) || e).split('\n')[0].slice(0, 300) }] };
+    }
     results.push(r);
     if (multi) {
-      console.log(`${r.ok ? '[PASS]' : '[FAIL]'} ${sp} (${r.passed}/${r.total})`);
+      console.log(`${r.ok ? '[PASS]' : (r.infra ? '[ERROR]' : '[FAIL]')} ${sp} (${r.passed}/${r.total})`);
       if (!r.ok) printFailed(r.failed);
     } else {
-      console.log(`\ndsh-verify: ${r.ok ? 'PASS' : 'FAIL'} (${r.passed}/${r.total})`);
+      console.log(`\ndsh-verify: ${r.ok ? 'PASS' : (r.infra ? 'ERROR' : 'FAIL')} (${r.passed}/${r.total})`);
       if (!r.ok) printFailed(r.failed);
-      console.log(`report: ${r.report}`);
+      if (r.report) console.log(`report: ${r.report}`);
     }
   }
 
   const allOk = results.length > 0 && results.every((r) => r.ok);
-  if (!has('json') && results.length > 0) {
-    console.log(`\nWitness — useful? ⭐ star the repo: https://github.com/263311487-ux/dsh-verify`);
-  }
+  const hasInfra = results.some((r) => r.infra);
   if (has('json')) {
     process.stdout.write(JSON.stringify({
-      verdict: allOk ? 'PASS' : 'FAIL',
-      specs: results.map((r) => ({ name: r.name, verdict: r.ok ? 'PASS' : 'FAIL', passed: r.passed, total: r.total, failed: r.failed, report: r.report })),
+      verdict: allOk ? 'PASS' : (hasInfra ? 'ERROR' : 'FAIL'),
+      specs: results.map((r) => ({ name: r.name, verdict: r.ok ? 'PASS' : (r.infra ? 'ERROR' : 'FAIL'), passed: r.passed, total: r.total, failed: r.failed, report: r.report })),
       passed: results.filter((r) => r.ok).length,
       total: results.length,
     }) + '\n');
   }
-  process.exit(allOk ? 0 : 1);
+  // 0 = all passed, 1 = acceptance failed, 2 = environment/config error (takes precedence).
+  process.exit(hasInfra ? 2 : (allOk ? 0 : 1));
 }
 
 import { realpathSync } from 'node:fs';
 const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) main().catch((e) => { console.error(e); process.exit(1); });
+if (isMain) main().catch((e) => { console.error(e); process.exit(2); });

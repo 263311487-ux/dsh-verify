@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,8 +8,17 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const scratch = await mkdtemp(join(tmpdir(), 'dsh-verify-pack-'));
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
+// Node >= 20.12 refuses to spawn .cmd/.bat on Windows without a shell (EINVAL).
+const isCmd = (command) => process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
+const q = (s) => (/[\s&|<>^"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+function spawnCompat(command, args, options) {
+  return isCmd(command)
+    ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', [q(command), ...args.map(q)].join(' ')], { ...options, windowsVerbatimArguments: true })
+    : spawnSync(command, args, options);
+}
+
 function run(command, args, opts = {}) {
-  const result = spawnSync(command, args, { cwd: opts.cwd || root, encoding: 'utf8', timeout: 180000 });
+  const result = spawnCompat(command, args, { cwd: opts.cwd || root, encoding: 'utf8', timeout: 180000 });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed (${result.status})\n${result.stdout}\n${result.stderr}`);
   return result.stdout;
@@ -33,6 +42,8 @@ try {
 
   const install = join(scratch, 'install');
   await mkdir(install);
+  // Pin npm's project root here; otherwise npm walks up to an ancestor package.json (e.g. in $HOME) and installs/audits there.
+  await writeFile(join(install, 'package.json'), JSON.stringify({ name: 'dsh-verify-smoke-consumer', private: true }));
   run(npm, ['install', '--ignore-scripts', '--no-fund', tarball], { cwd: install });
   const audit = JSON.parse(run(npm, ['audit', '--json'], { cwd: install }));
   if (audit.metadata?.vulnerabilities?.total !== 0) throw new Error('packed consumer dependency audit is not clean');
@@ -46,7 +57,7 @@ try {
     ['dsh-verify.spec.json', 0, 'PASS'],
     ['dsh-verify.fail.json', 1, 'FAIL'],
   ]) {
-    const result = spawnSync(installedBin, ['--spec', spec, '--out', `out-${expectedVerdict.toLowerCase()}`, '--json'], {
+    const result = spawnCompat(installedBin, ['--spec', spec, '--out', `out-${expectedVerdict.toLowerCase()}`, '--json'], {
       cwd: starter,
       encoding: 'utf8',
       timeout: 120000,
