@@ -38,6 +38,8 @@ node ../bin/verify.mjs --spec dsh-verify.fail.json --out failed-report
 
 验收自己的应用时编辑步骤；静态文件用 `serve`，已有网址用 `base`。`serve` 相对于执行命令的当前目录，不是清单所在目录。PASS 仅表示本次浏览器运行中所写断言通过，不证明需求全覆盖、安全、无障碍或规范作者独立。网页与规范可能出自同一 agent，需要独立性时应另行审核规范。报告保存断言细节与明确请求的截图，不是完整审计轨迹。
 
+> **升级提示：** 没有任何 `expect_*` 步骤的 spec 现在会**判失败**，因为它什么也没验证。确实只想做冒烟检查时，请设置 `"allowNoAssertions": true`。`gen` 起草的 spec 带有 `"aiDrafted": true`，报告会醒目标注，直到人工审阅后移除该字段。
+
 ## 为什么需要它
 
 我们跑了一个 4-agent 网页开发团队（需求 → 前端 → QA → 评审）。团队的自我评审结果是：
@@ -103,10 +105,12 @@ npx dsh-verify --spec spec.json
 - ✅ JSON 规范，无框架：`goto → click → expect_text → capture_style → expect_style_changed`
 - ✅ 真实 Chromium（Playwright 驱动，默认无头）
 - ✅ 校验**计算样式**而不是 class 列表（正是能抓到"class 切了但 CSS 没写"的那类问题）
-- ✅ 视觉回归：像素级截图对比 + 红色高亮差异图
+- ✅ 视觉回归：像素级截图对比 + 红色高亮差异图；`maxDiffPixels` 限制差异像素数，基线按浏览器分目录存放，`--baseline-dir` 指定基线位置，`--ci` 让缺失基线直接判失败
+- ✅ 动作与断言：新增 `hover`、`press`、`select`、`check`、`expect_visible`、`expect_count`、`expect_value`、`expect_attribute`；断言会重试到 `timeout`（默认 3000 ms）；`spec.viewport` 可设置视口；`fill`、`select`、`expect_value` 支持 `${ENV_VAR}`，值只在运行时代入，不写入报告和标准输出
+- ✅ 失败时自动保存 `failure.png`，报告末尾有"检查范围"一节，写明本次检查了什么、没检查什么
 - ✅ AI 起草检查清单：`dsh-verify gen --url <url> --run`
-- ✅ MCP 服务 + GitHub Action + HTML 报告 + 退出码 0/1
-- ✅ 多浏览器（Chromium / Firefox / WebKit）
+- ✅ MCP 服务 + GitHub Action + HTML 报告；退出码：`0` 全部通过，`1` 验收失败，`2` 环境或配置错误（`--json` 的 verdict 为 `ERROR`）
+- ✅ 多浏览器（Chromium / Firefox / WebKit）；`--all-browsers` 会在三个引擎上各跑一遍，并标出结果不一致的 spec
 
 ## 快速开始
 
