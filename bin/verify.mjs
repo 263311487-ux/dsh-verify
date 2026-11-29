@@ -26,6 +26,7 @@ options:
   --baseline-dir <dir>  where baselines live (default: <out>/baselines); one subfolder per browser
   --ci            strict mode: a missing screenshot baseline FAILS instead of being auto-created
   --json          print a machine-readable verdict object to stdout
+  --all-browsers  run each spec on chromium, firefox and webkit; engines that disagree are flagged
 
 exit codes: 0 all passed | 1 acceptance failed | 2 environment/config error
   --help          show this help
@@ -449,22 +450,27 @@ async function main() {
   const specPaths = await expandSpecPaths(pattern);
   if (specPaths.length === 0) { console.error(`no specs matched: ${pattern}`); process.exit(2); }
   const outDir = resolve(arg('out', 'dsh-verify-out'));
-  const multi = specPaths.length > 1;
+  const allBrowsers = has('all-browsers');
+  const engines = allBrowsers ? ['chromium', 'firefox', 'webkit'] : [arg('browser')];
+  const jobs = specPaths.flatMap((sp) => engines.map((eng) => ({ sp, eng })));
+  const multi = jobs.length > 1;
   const results = [];
 
-  for (const sp of specPaths) {
-    const specOut = multi ? join(outDir, basename(sp).replace(/\.json$/, '')) : outDir;
+  for (const { sp, eng } of jobs) {
+    let specOut = specPaths.length > 1 ? join(outDir, basename(sp).replace(/\.json$/, '')) : outDir;
+    if (allBrowsers) specOut = join(specOut, eng);
     let r;
     try {
-      r = await runOne(sp, specOut, { headed: has('headed'), url: arg('url'), updateBaselines: has('update-baselines'), browser: arg('browser'), baselineDir: arg('baseline-dir'), strictBaselines: has('ci') });
+      r = await runOne(sp, specOut, { headed: has('headed'), url: arg('url'), updateBaselines: has('update-baselines'), browser: eng, baselineDir: arg('baseline-dir'), strictBaselines: has('ci') });
     } catch (e) {
       // Environment/config problem (browser missing, bad spec JSON, ...): not an acceptance failure.
       r = { name: basename(sp), ok: false, infra: true, passed: 0, total: 0, report: null,
         failed: [{ action: 'infra_error', selector: null, detail: String((e && e.message) || e).split('\n')[0].slice(0, 300) }] };
     }
+    r.spec = sp; r.engine = r.engine || eng || 'chromium';
     results.push(r);
     if (multi) {
-      console.log(`${r.ok ? '[PASS]' : (r.infra ? '[ERROR]' : '[FAIL]')} ${sp} (${r.passed}/${r.total})`);
+      console.log(`${r.ok ? '[PASS]' : (r.infra ? '[ERROR]' : '[FAIL]')} ${sp}${allBrowsers ? ' @' + r.engine : ''} (${r.passed}/${r.total})`);
       if (!r.ok) printFailed(r.failed);
     } else {
       console.log(`\ndsh-verify: ${r.ok ? 'PASS' : (r.infra ? 'ERROR' : 'FAIL')} (${r.passed}/${r.total})`);
@@ -473,12 +479,25 @@ async function main() {
     }
   }
 
+  // Cross-engine disagreement: same spec passes on one engine and fails on another.
+  const inconsistent = [];
+  if (allBrowsers) {
+    for (const sp of specPaths) {
+      const rs = results.filter((r) => r.spec === sp && !r.infra);
+      if (rs.some((r) => r.ok) && rs.some((r) => !r.ok)) {
+        const detail = rs.map((r) => `${r.engine}=${r.ok ? 'PASS' : 'FAIL'}`).join(' ');
+        inconsistent.push({ spec: sp, detail });
+        console.log(`[INCONSISTENT] ${sp}: ${detail} (engines disagree; investigate before trusting any single result)`);
+      }
+    }
+  }
   const allOk = results.length > 0 && results.every((r) => r.ok);
   const hasInfra = results.some((r) => r.infra);
   if (has('json')) {
     process.stdout.write(JSON.stringify({
       verdict: allOk ? 'PASS' : (hasInfra ? 'ERROR' : 'FAIL'),
-      specs: results.map((r) => ({ name: r.name, verdict: r.ok ? 'PASS' : (r.infra ? 'ERROR' : 'FAIL'), passed: r.passed, total: r.total, failed: r.failed, report: r.report })),
+      inconsistent,
+      specs: results.map((r) => ({ name: r.name, engine: r.engine, verdict: r.ok ? 'PASS' : (r.infra ? 'ERROR' : 'FAIL'), passed: r.passed, total: r.total, failed: r.failed, report: r.report })),
       passed: results.filter((r) => r.ok).length,
       total: results.length,
     }) + '\n');

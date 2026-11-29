@@ -198,6 +198,14 @@ test('report has a scope section; AI-drafted specs are flagged, normal specs are
   assert.match(readFileSync(join(out, 'report.html'), 'utf8'), /AI-drafted and has not been human-reviewed/);
 });
 
+test('--all-browsers runs every engine and reports no inconsistency when all agree', () => {
+  const r = run(['--spec', 'demo/fixed.json', '--all-browsers', '--out', mkdtempSync(join(tmpdir(), 'dshv-t-')), '--json']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.deepEqual(out.specs.map((s) => s.engine).sort(), ['chromium', 'firefox', 'webkit']);
+  assert.deepEqual(out.inconsistent, []);
+});
+
 test('environment/config errors exit 2 with verdict ERROR, not 1', () => {
   const r = run(['--spec', 'demo/fixed.json', '--browser', 'nope', '--out', mkdtempSync(join(tmpdir(), 'dshv-t-')), '--json']);
   assert.equal(r.status, 2, r.stdout + r.stderr);
