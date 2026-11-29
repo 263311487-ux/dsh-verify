@@ -10,6 +10,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { runOne } from '../bin/verify.mjs';
 import { extractPageFacts, generateSpec } from '../bin/gen.mjs';
+import { ALL_ACTIONS } from '../bin/actions.mjs';
 import { writeFile, mkdtemp, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -52,9 +53,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       name: 'verify_url',
       description:
         'Verify a live URL against a list of human-style checks, driven by a real headless Chromium. ' +
-        'Checks are dsh-verify steps: goto/click/fill/wait/expect_text/expect_class/capture_style/' +
-        'expect_style_changed/expect_url_contains/expect_navigation/expect_console_errors/' +
-        'expect_network_errors/screenshot/hover/press/select/check/expect_visible/expect_count/expect_value/expect_attribute. ' +
+        'Checks are dsh-verify steps: ' + ALL_ACTIONS.join('/') + '. ' +
         'A checks list with no expect_* step FAILS (nothing was verified). If no goto step is given, a goto to the url is prepended. ' +
         'Returns PASS/FAIL with per-step results and a self-contained HTML report path. Deterministic — no LLM judges the outcome.',
       inputSchema: {

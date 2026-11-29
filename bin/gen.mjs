@@ -2,39 +2,14 @@
 // Agents self-test and pass. Real browsers tell the truth. (Drafting is the only AI part.)
 import { runOne } from './verify.mjs';
 import { chromium } from 'playwright';
+import { LLM_ACTIONS, llmActionLines } from './actions.mjs';
 
-export const ACTIONS = [
-  'goto', 'wait', 'click', 'fill',
-  'expect_text', 'expect_class', 'capture_style', 'expect_style_changed',
-  'expect_url_contains', 'expect_navigation',
-  'expect_console_errors', 'expect_network_errors', 'screenshot',
-  'hover', 'press', 'select', 'check',
-  'expect_visible', 'expect_count', 'expect_value', 'expect_attribute',
-];
+// Derived from the single action registry (bin/actions.mjs).
+export const ACTIONS = LLM_ACTIONS;
 
 const SYSTEM = `You draft browser acceptance checklists for AI-agent deliverables. You only WRITE the checklist; a deterministic headless browser EXECUTES it — you never judge the outcome.
 Output strictly one JSON object with "title" and "steps". Each step: {"action": "...", ...params}. Allowed actions and their fields:
-- goto: url (absolute) or path
-- wait: ms
-- click: selector, count (optional)
-- fill: selector, text
-- expect_text: selector, text, exact (optional bool)
-- expect_class: selector, class, present (optional bool)
-- capture_style: selector, prop (CSS property, camelCase), var (variable name)
-- expect_style_changed: selector, prop, var (must match a previous capture_style var)
-- expect_url_contains: text
-- expect_navigation: to, timeout (optional ms)
-- expect_console_errors: present (false = assert no console errors; include this)
-- expect_network_errors: present (false = assert no failed requests; include this)
-- screenshot: name
-- hover: selector
-- press: key, selector (optional)
-- select: selector, value
-- check: selector, checked (optional bool)
-- expect_visible: selector, present (optional bool)
-- expect_count: selector, count (number)
-- expect_value: selector, value
-- expect_attribute: selector, name, value (optional)
+${llmActionLines()}
 Rules:
 - Always include at least one expect_* step; a checklist with no assertions is rejected.
 - Selectors come from the provided page facts; prefer stable ids/roles/button text.

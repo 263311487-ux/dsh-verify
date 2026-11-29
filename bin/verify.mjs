@@ -8,6 +8,7 @@ const { PNG } = pngjs;
 import { createServer } from 'node:http';
 import { extname, join, resolve, dirname, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ALL_ACTIONS } from './actions.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const HELP = `dsh-verify — independent browser acceptance testing for agent deliverables
@@ -32,12 +33,9 @@ exit codes: 0 all passed | 1 acceptance failed | 2 environment/config error
   --help          show this help
 
 actions:
-  hover press select check expect_visible expect_count expect_value expect_attribute
+  ${ALL_ACTIONS.join(' ')}
   (spec.viewport {width,height}; fill/select values support \${ENV_VAR})
-  goto wait click fill expect_text expect_class capture_style
-  expect_style_changed expect_url_contains expect_navigation
-  expect_console_errors expect_network_errors screenshot
-  capture_baseline expect_screenshot (visual regression)
+  capture_baseline and expect_screenshot are visual regression
 
 docs: https://github.com/263311487-ux/dsh-verify
 `;
