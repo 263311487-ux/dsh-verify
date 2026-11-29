@@ -12,6 +12,12 @@ const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const isCmd = (command) => process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
 const q = (s) => (/[\s&|<>^"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 function spawnCompat(command, args, options) {
+  // `npm publish --dry-run` exports npm_config_dry_run to lifecycle scripts; strip it so the
+  // inner `npm pack`/`npm install` really run and the smoke test works under a dry run too.
+  const env = { ...process.env };
+  delete env.npm_config_dry_run;
+  delete env.NPM_CONFIG_DRY_RUN;
+  options = { ...options, env };
   return isCmd(command)
     ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', [q(command), ...args.map(q)].join(' ')], { ...options, windowsVerbatimArguments: true })
     : spawnSync(command, args, options);

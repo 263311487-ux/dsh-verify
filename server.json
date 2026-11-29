@@ -6,12 +6,12 @@
     "url": "https://github.com/263311487-ux/dsh-verify",
     "source": "github"
   },
-  "version": "0.9.6",
+  "version": "0.10.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "dsh-verify",
-      "version": "0.9.6",
+      "version": "0.10.0",
       "transport": {
         "type": "stdio"
       }
