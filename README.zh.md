@@ -18,7 +18,7 @@
 
 ## 首次成功：无需 API key
 
-需要 Node.js 20+，首次需下载 Chromium。安装当前 npm 版本 `npm install --save-dev dsh-verify@0.9.6` 后运行 `npx dsh-verify init`。也可从源码运行：
+需要 Node.js 20+，首次需下载 Chromium。安装当前 npm 版本 `npm install --save-dev dsh-verify@0.10.0` 后运行 `npx dsh-verify init`。也可从源码运行：
 
 ```bash
 git clone https://github.com/263311487-ux/dsh-verify && cd dsh-verify

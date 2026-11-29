@@ -21,7 +21,7 @@
 
 ## First success — no API key
 
-Requires Node.js 20+ and a one-time Chromium download. Install the current npm release with `npm install --save-dev dsh-verify@0.9.6`, then run `npx dsh-verify init`. Alternatively, run from a clone checkout:
+Requires Node.js 20+ and a one-time Chromium download. Install the current npm release with `npm install --save-dev dsh-verify@0.10.0`, then run `npx dsh-verify init`. Alternatively, run from a clone checkout:
 
 ```bash
 git clone https://github.com/263311487-ux/dsh-verify && cd dsh-verify
