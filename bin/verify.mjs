@@ -146,9 +146,13 @@ function expandEnv(s) {
   });
 }
 
-// Retry a boolean check until it holds or the timeout elapses (default 3000ms).
+// Retry a boolean check until it holds or the timeout elapses (default 5000ms).
+// Each single read gets READ_TIMEOUT so a slow runner (e.g. cold Firefox on Windows CI)
+// is not mistaken for missing content.
+const DEFAULT_POLL_TIMEOUT = 5000;
+const READ_TIMEOUT = 2000;
 async function poll(timeoutMs, check) {
-  const deadline = Date.now() + (timeoutMs ?? 3000);
+  const deadline = Date.now() + (timeoutMs ?? DEFAULT_POLL_TIMEOUT);
   for (;;) {
     if (await check()) return true;
     if (Date.now() >= deadline) return false;
@@ -232,7 +236,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           const want = expandEnv(raw);
           const masked = raw !== want; // value came from ${ENV}: never print it
           let v = null;
-          const ok = await poll(step.timeout, async () => { v = await page.locator(step.selector).first().inputValue({ timeout: 500 }).catch(() => null); return v === want; });
+          const ok = await poll(step.timeout, async () => { v = await page.locator(step.selector).first().inputValue({ timeout: READ_TIMEOUT }).catch(() => null); return v === want; });
           (ok ? pass : fail)(step, masked ? `value ${ok ? 'matches' : 'differs from'} ${raw}` : `value="${v}" want "${raw}"`);
         }
         else if (a === 'expect_attribute') {
@@ -240,7 +244,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           else {
             let v = null;
             const ok = await poll(step.timeout, async () => {
-              v = await page.locator(step.selector).first().getAttribute(step.name, { timeout: 500 }).catch(() => null);
+              v = await page.locator(step.selector).first().getAttribute(step.name, { timeout: READ_TIMEOUT }).catch(() => null);
               return step.value === undefined ? v !== null : v === String(step.value);
             });
             (ok ? pass : fail)(step, `${step.name}="${v}"${step.value !== undefined ? ` want "${step.value}"` : ' want present'}`);
@@ -250,16 +254,16 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           const target = String(step.text).trim();
           let text = '';
           const ok = await poll(step.timeout, async () => {
-            text = ((await page.locator(step.selector).first().textContent({ timeout: 500 }).catch(() => null)) || '').trim();
+            text = ((await page.locator(step.selector).first().textContent({ timeout: READ_TIMEOUT }).catch(() => null)) || '').trim();
             return step.exact ? text === target : text.includes(target);
           });
-          (ok ? pass : fail)(step, `got "${text}"`);
+          (ok ? pass : fail)(step, ok || text !== '' ? `got "${text}"` : `got "" (element ${step.selector} not readable within ${step.timeout ?? DEFAULT_POLL_TIMEOUT}ms; page may be slow or the selector missing)`);
         }
         else if (a === 'expect_class') {
           const want = step.present !== false;
           let cls = null;
           const ok = await poll(step.timeout, async () => {
-            cls = await page.locator(step.selector).first().getAttribute('class', { timeout: 500 }).catch(() => null);
+            cls = await page.locator(step.selector).first().getAttribute('class', { timeout: READ_TIMEOUT }).catch(() => null);
             const present = String(step.class).split(/\s+/).every((c) => cls && cls.split(/\s+/).includes(c));
             return present === want;
           });
