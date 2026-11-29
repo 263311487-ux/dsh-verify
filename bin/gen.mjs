@@ -166,7 +166,9 @@ usage: dsh-verify gen --url <url> [options]
 options:
   --url <url>       target page (required)
   --prompt <text>   what a human QA should verify (optional)
-  --out <file>      spec output path (default: dsh-verify.gen.json)
+  --spec-out <file> spec output path (default: dsh-verify.gen.json)
+  --out <dir>       report output dir when used with --run (default: dsh-verify-out); same meaning as in 'dsh-verify --spec'
+                    (deprecated: '--out x.json' is still read as the spec path and prints a warning; --outdir is an alias of --out)
   --run             also execute the drafted spec in a real browser
   --model <name>    LLM model (default: deepseek-v4-flash)
   --provider <p>    deepseek | openai (default: deepseek)
@@ -175,7 +177,20 @@ options:
 `);
     process.exit(2);
   }
-  const out = arg('out', 'dsh-verify.gen.json');
+  // --out is the report directory everywhere else; for backward compatibility a *.json value is still the spec path.
+  const legacyOut = arg('out');
+  let out = arg('spec-out');
+  let outDir = arg('outdir');
+  if (legacyOut) {
+    if (/\.json$/i.test(legacyOut)) {
+      console.error(`gen: warning: '--out ${legacyOut}' is deprecated for the spec path; use --spec-out (--out now means the report directory)`);
+      out = out || legacyOut;
+    } else {
+      outDir = outDir || legacyOut;
+    }
+  }
+  out = out || 'dsh-verify.gen.json';
+  outDir = outDir || 'dsh-verify-out';
   console.log(`gen: opening ${url} in a real browser to learn the page...`);
   const facts = await fetchFacts(url, { headed: has('headed') });
   console.log(`gen: page learned (${(facts.buttons || []).length} buttons, ${(facts.inputs || []).length} inputs) — drafting checklist...`);
@@ -184,7 +199,7 @@ options:
   await writeFile(out, JSON.stringify(spec, null, 2));
   console.log(`gen: checklist drafted by ${model} (${spec.steps.length} steps) -> ${out}`);
   if (has('run')) {
-    const r = await runOne(out, arg('outdir', 'dsh-verify-out'), { headed: has('headed') });
+    const r = await runOne(out, outDir, { headed: has('headed') });
     console.log(`gen: executed in real browser -> ${r.ok ? 'PASS' : 'FAIL'} (${r.passed}/${r.total})`);
     console.log(`report: ${r.report}`);
     process.exit(r.ok ? 0 : 1);
