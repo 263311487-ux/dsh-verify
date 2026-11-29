@@ -48,8 +48,14 @@ test('init refuses existing directories, files, and symlinks without writing int
   const cwd = scratch(t);
   mkdirSync(join(cwd, 'existing'));
   writeFileSync(join(cwd, 'file'), 'keep');
-  symlinkSync(join(cwd, 'existing'), join(cwd, 'link'));
-  symlinkSync(join(cwd, 'absent'), join(cwd, 'dangling'));
+  try {
+    symlinkSync(join(cwd, 'existing'), join(cwd, 'link'));
+    symlinkSync(join(cwd, 'absent'), join(cwd, 'dangling'));
+  } catch (e) {
+    // Windows without Developer Mode/admin cannot create symlinks; that is an environment limit, not a regression.
+    if (e && e.code === 'EPERM') return t.skip('symlink creation not permitted on this machine (EPERM)');
+    throw e;
+  }
   for (const name of ['existing', 'file', 'link', 'dangling']) {
     const r = run(cwd, ['init', name]);
     assert.equal(r.status, 1, name + r.stderr);

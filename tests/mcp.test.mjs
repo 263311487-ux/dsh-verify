@@ -100,3 +100,39 @@ test('verify_spec: fixed build PASS, buggy build FAIL — detection works throug
   assert.ok(bad.failed.length > 0);
   assert.ok(bad.failed.some((f) => f.action === 'expect_style_changed'));
 });
+
+test('verify_spec: ci, baselineDir and updateBaselines are honoured; browser selects the engine', async () => {
+  const { mkdtemp, writeFile, access } = await import('node:fs/promises');
+  const work = await mkdtemp(join(tmpdir(), 'dshv-mcp-bl-'));
+  const specPath = join(work, 'spec.json');
+  await writeFile(specPath, JSON.stringify({
+    title: 'mcp baseline test',
+    serve: DEMO,
+    steps: [
+      { action: 'goto', path: '/index.html' },
+      { action: 'expect_screenshot', name: 'home' },
+    ],
+  }));
+  const baselineDir = join(work, 'baselines');
+  const call = async (extra) => JSON.parse((await client.callTool({
+    name: 'verify_spec',
+    arguments: { specPath, out: join(work, 'out'), baselineDir, ...extra },
+  })).content[0].text);
+
+  const missing = await call({ ci: true });
+  assert.equal(missing.ok, false, 'ci must fail when the baseline is missing');
+  assert.ok(missing.failed.some((f) => /baseline missing/.test(f.detail)));
+  await access(join(baselineDir, 'chromium', 'home.png')).then(
+    () => assert.fail('ci must not create the baseline'), () => {});
+
+  const created = await call({ updateBaselines: true });
+  assert.equal(created.ok, true);
+  await access(join(baselineDir, 'chromium', 'home.png'));
+
+  const again = await call({ ci: true });
+  assert.equal(again.ok, true, 'ci passes once the baseline exists');
+
+  const ff = await call({ browser: 'firefox', updateBaselines: true });
+  assert.equal(ff.ok, true, JSON.stringify(ff.failed));
+  await access(join(baselineDir, 'firefox', 'home.png'));
+});

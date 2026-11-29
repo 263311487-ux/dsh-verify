@@ -124,11 +124,11 @@ npx dsh-verify --spec 'specs/*.json'
 
 ## What's in the box
 
-- **Deterministic assertions** — Chromium, Firefox, or WebKit executes supplied checks: click, fill, text, classes, computed styles, URLs, console/network errors, and pixels. Coverage depends on the spec and browser.
-- **Inspectable reports** — HTML results accompany screenshot and difference image files when those actions run; `--json` is available for CI. Exit 1 alone does not distinguish assertion failures from runtime errors; inspect the structured verdict and failed actions as the release checker does.
-- **Visual regression** — screenshot baselines, pixel-diff with thresholds (`expect_screenshot`), refresh with `--update-baselines`.
+- **Deterministic assertions** — Chromium, Firefox, or WebKit executes supplied checks: click, hover, press, select, check, fill, text, visibility, counts, values, attributes, classes, computed styles, URLs, console/network errors, and pixels. Assertions retry until `timeout` (default 3000 ms). Coverage depends on the spec and browser.
+- **Inspectable reports** — HTML results accompany screenshot and difference image files when those actions run; `--json` is available for CI. A failed run also saves `failure.png` (the page at the moment of failure), and every report ends with a scope section stating what was and was not checked. Exit codes: `0` all passed, `1` acceptance failed, `2` environment/config error (`--json` verdict `ERROR`).
+- **Visual regression** — screenshot baselines, pixel-diff with thresholds (`expect_screenshot`, optional `maxDiffPixels`), refresh with `--update-baselines`. Baselines are stored per browser; use `--baseline-dir` to keep them somewhere you commit, and `--ci` to make a missing baseline fail instead of being auto-created.
 - **AI-drafted checklists** — `dsh-verify gen --url ... --prompt "..."` learns the page in a real browser, has an LLM draft the checklist, then executes it deterministically. The AI drafts; it never judges.
-- **Multi-browser** — `chromium` | `firefox` | `webkit` per spec or `--browser`.
+- **Multi-browser** — `chromium` | `firefox` | `webkit` per spec or `--browser`. `--all-browsers` runs every engine and flags specs on which the engines disagree.
 - **Zero framework lock-in** — a JSON spec is all there is. No config language, no SDK, no vendor.
 
 ## Example spec
@@ -151,7 +151,11 @@ npx dsh-verify --spec 'specs/*.json'
 }
 ```
 
-Top-level fields: `title`, `serve` (static dir) or `base` (target URL), `browser`, `steps`. Run many at once with a glob; exit is `0` only if **all** pass.
+Top-level fields: `title`, `serve` (static dir) or `base` (target URL), `browser`, `viewport` (`{width, height}`, default 1280×800), `allowNoAssertions`, `steps`. Run many at once with a glob; exit is `0` only if **all** pass.
+
+`fill`, `select` and `expect_value` accept `${ENV_VAR}`; the value is substituted at run time and never written to the report or stdout.
+
+> **Upgrade note:** a spec with no `expect_*` step now **fails**, because it verifies nothing. For a deliberate smoke-only spec, set `"allowNoAssertions": true`. AI-drafted specs (`gen`) carry `"aiDrafted": true`, which the report flags until a human reviews the spec and removes it.
 
 ## The report
 

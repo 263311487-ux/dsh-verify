@@ -10,6 +10,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { runOne } from '../bin/verify.mjs';
 import { extractPageFacts, generateSpec } from '../bin/gen.mjs';
+import { ALL_ACTIONS } from '../bin/actions.mjs';
 import { writeFile, mkdtemp, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -29,7 +30,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'verify_spec',
       description:
-        'Run a dsh-verify acceptance spec (JSON file, or glob) against a real headless Chromium. ' +
+        'Run a dsh-verify acceptance spec (JSON file, or glob) against a real headless browser (chromium by default; firefox/webkit via `browser`). ' +
         'The spec may serve a local static dir (spec.serve) or target any URL (spec.base / step.url). ' +
         'Returns PASS/FAIL with per-step results and a self-contained HTML report path. ' +
         'Exit-code semantics: ok=true means every step passed. This is deterministic — no LLM judges the outcome.',
@@ -40,6 +41,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           out: { type: 'string', description: 'Output dir for report.html + screenshots (default: ./dsh-verify-out)' },
           url: { type: 'string', description: 'Optional target URL override (spec.base / step path ignored)' },
           headed: { type: 'boolean', description: 'Run with a visible browser (debug only)' },
+          browser: { type: 'string', enum: ['chromium', 'firefox', 'webkit'], description: 'Browser engine (overrides spec.browser; default chromium)' },
+          ci: { type: 'boolean', description: 'Strict mode: a missing screenshot baseline FAILS instead of being auto-created' },
+          baselineDir: { type: 'string', description: 'Directory for screenshot baselines (one subfolder per browser; default <out>/baselines)' },
+          updateBaselines: { type: 'boolean', description: 'Refresh screenshot baselines instead of comparing' },
         },
         required: ['specPath'],
       },
@@ -48,9 +53,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       name: 'verify_url',
       description:
         'Verify a live URL against a list of human-style checks, driven by a real headless Chromium. ' +
-        'Checks are dsh-verify steps: goto/click/fill/wait/expect_text/expect_class/capture_style/' +
-        'expect_style_changed/expect_url_contains/expect_navigation/expect_console_errors/' +
-        'expect_network_errors/screenshot. If no goto step is given, a goto to the url is prepended. ' +
+        'Checks are dsh-verify steps: ' + ALL_ACTIONS.join('/') + '. ' +
+        'A checks list with no expect_* step FAILS (nothing was verified). If no goto step is given, a goto to the url is prepended. ' +
         'Returns PASS/FAIL with per-step results and a self-contained HTML report path. Deterministic — no LLM judges the outcome.',
       inputSchema: {
         type: 'object',
@@ -122,6 +126,10 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       const result = await verify(resolve(String(args.specPath)), out, {
         headed: !!args.headed,
         url: args.url ? String(args.url) : undefined,
+        browser: args.browser ? String(args.browser) : undefined,
+        strictBaselines: !!args.ci,
+        baselineDir: args.baselineDir ? String(args.baselineDir) : undefined,
+        updateBaselines: !!args.updateBaselines,
       });
       return { content: [{ type: 'text', text: JSON.stringify(result) }] };
     }

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Fix: spec globs now work on Windows (paths normalised to `/`, `node_modules`/`.git` skipped).
+- Behaviour change: a spec with no `expect_*` step now FAILS; set `"allowNoAssertions": true` for smoke-only specs.
+- Add `--ci` (missing screenshot baseline fails) and `--baseline-dir`; baselines are stored per browser.
+- Add `maxDiffPixels` for `expect_screenshot`, reported alongside the percentage.
+- Exit codes: 0 passed, 1 acceptance failed, 2 environment/config error (`--json` verdict `ERROR`).
+- `expect_text`, `expect_class`, `expect_url_contains` now retry until `timeout` (default 3000ms).
+- A failed run saves `failure.png` and shows it in the report.
+- New actions: `hover`, `press`, `select`, `check`, `expect_visible`, `expect_count`, `expect_value`, `expect_attribute`; `spec.viewport`; `${ENV_VAR}` in `fill`/`select`/`expect_value` (never printed).
+- Removed the per-run star prompt from CLI output.
+- Tests: symlink test skips on EPERM.
+
 ## 0.9.6 — 2026-10-09
 
 Fix the isolated package smoke check to install Chromium for the Playwright version resolved by the consumer. This avoids using a browser revision downloaded for the source lockfile. The runtime browser assertions and starter behavior are unchanged.

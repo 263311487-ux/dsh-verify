@@ -2,30 +2,16 @@
 // Agents self-test and pass. Real browsers tell the truth. (Drafting is the only AI part.)
 import { runOne } from './verify.mjs';
 import { chromium } from 'playwright';
+import { LLM_ACTIONS, llmActionLines } from './actions.mjs';
 
-export const ACTIONS = [
-  'goto', 'wait', 'click', 'fill',
-  'expect_text', 'expect_class', 'capture_style', 'expect_style_changed',
-  'expect_url_contains', 'expect_navigation',
-  'expect_console_errors', 'expect_network_errors', 'screenshot',
-];
+// Derived from the single action registry (bin/actions.mjs).
+export const ACTIONS = LLM_ACTIONS;
 
 const SYSTEM = `You draft browser acceptance checklists for AI-agent deliverables. You only WRITE the checklist; a deterministic headless browser EXECUTES it — you never judge the outcome.
 Output strictly one JSON object with "title" and "steps". Each step: {"action": "...", ...params}. Allowed actions and their fields:
-- goto: url (absolute) or path
-- wait: ms
-- click: selector, count (optional)
-- fill: selector, text
-- expect_text: selector, text, exact (optional bool)
-- expect_class: selector, class, present (optional bool)
-- capture_style: selector, prop (CSS property, camelCase), var (variable name)
-- expect_style_changed: selector, prop, var (must match a previous capture_style var)
-- expect_url_contains: text
-- expect_navigation: to, timeout (optional ms)
-- expect_console_errors: present (false = assert no console errors; include this)
-- expect_network_errors: present (false = assert no failed requests; include this)
-- screenshot: name
+${llmActionLines()}
 Rules:
+- Always include at least one expect_* step; a checklist with no assertions is rejected.
 - Selectors come from the provided page facts; prefer stable ids/roles/button text.
 - Cover the user's requirements; if none given, check: page loads, key content present, main interactions work, no console/network errors.
 - To verify a style change (e.g. dark mode toggle), always pair capture_style (before) with expect_style_changed (after) on the same element/prop/var.
@@ -149,6 +135,7 @@ export async function generateSpec({ url, requirements = '', pageFacts, model, a
     spec.steps.unshift({ action: 'goto', url });
   }
   spec.title = spec.title || `AI-drafted acceptance spec for ${url}`;
+  spec.aiDrafted = true; // surfaced in the report until a human reviews and removes it
   return { spec, model: mdl, provider };
 }
 
@@ -179,7 +166,9 @@ usage: dsh-verify gen --url <url> [options]
 options:
   --url <url>       target page (required)
   --prompt <text>   what a human QA should verify (optional)
-  --out <file>      spec output path (default: dsh-verify.gen.json)
+  --spec-out <file> spec output path (default: dsh-verify.gen.json)
+  --out <dir>       report output dir when used with --run (default: dsh-verify-out); same meaning as in 'dsh-verify --spec'
+                    (deprecated: '--out x.json' is still read as the spec path and prints a warning; --outdir is an alias of --out)
   --run             also execute the drafted spec in a real browser
   --model <name>    LLM model (default: deepseek-v4-flash)
   --provider <p>    deepseek | openai (default: deepseek)
@@ -188,7 +177,20 @@ options:
 `);
     process.exit(2);
   }
-  const out = arg('out', 'dsh-verify.gen.json');
+  // --out is the report directory everywhere else; for backward compatibility a *.json value is still the spec path.
+  const legacyOut = arg('out');
+  let out = arg('spec-out');
+  let outDir = arg('outdir');
+  if (legacyOut) {
+    if (/\.json$/i.test(legacyOut)) {
+      console.error(`gen: warning: '--out ${legacyOut}' is deprecated for the spec path; use --spec-out (--out now means the report directory)`);
+      out = out || legacyOut;
+    } else {
+      outDir = outDir || legacyOut;
+    }
+  }
+  out = out || 'dsh-verify.gen.json';
+  outDir = outDir || 'dsh-verify-out';
   console.log(`gen: opening ${url} in a real browser to learn the page...`);
   const facts = await fetchFacts(url, { headed: has('headed') });
   console.log(`gen: page learned (${(facts.buttons || []).length} buttons, ${(facts.inputs || []).length} inputs) — drafting checklist...`);
@@ -197,7 +199,7 @@ options:
   await writeFile(out, JSON.stringify(spec, null, 2));
   console.log(`gen: checklist drafted by ${model} (${spec.steps.length} steps) -> ${out}`);
   if (has('run')) {
-    const r = await runOne(out, arg('outdir', 'dsh-verify-out'), { headed: has('headed') });
+    const r = await runOne(out, outDir, { headed: has('headed') });
     console.log(`gen: executed in real browser -> ${r.ok ? 'PASS' : 'FAIL'} (${r.passed}/${r.total})`);
     console.log(`report: ${r.report}`);
     process.exit(r.ok ? 0 : 1);
