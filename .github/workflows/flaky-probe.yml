@@ -1,0 +1,30 @@
+# TEMPORARY: measures whether Firefox/WebKit tests are flaky on windows-latest, on main vs this branch. Delete after reading results.
+name: flaky-probe
+
+on:
+  pull_request:
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [main, branch]
+        run: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref == 'main' && 'main' || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps firefox webkit
+
+      - name: browser tests
+        run: node --test tests/browsers.test.mjs
