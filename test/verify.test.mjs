@@ -206,6 +206,25 @@ test('--all-browsers runs every engine and reports no inconsistency when all agr
   assert.deepEqual(out.inconsistent, []);
 });
 
+test('--all-browsers flags a spec that passes on one engine and fails on another', () => {
+  const html = '<h1 id="t"></h1><script>document.getElementById("t").textContent=/Firefox/.test(navigator.userAgent)?"ff":"other"</script>';
+  const dir = mkdtempSync(join(tmpdir(), 'dshv-incons-'));
+  const file = join(dir, 'spec.json');
+  writeFileSync(file, JSON.stringify({
+    steps: [
+      { action: 'goto', url: 'data:text/html,' + encodeURIComponent(html) },
+      { action: 'expect_text', selector: '#t', text: 'ff', exact: true, timeout: 300 },
+    ],
+  }));
+  const r = run(['--spec', file, '--all-browsers', '--out', join(dir, 'out'), '--json']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.equal(out.verdict, 'FAIL');
+  assert.equal(out.inconsistent.length, 1);
+  assert.match(out.inconsistent[0].detail, /firefox=PASS/);
+  assert.match(out.inconsistent[0].detail, /chromium=FAIL/);
+});
+
 test('environment/config errors exit 2 with verdict ERROR, not 1', () => {
   const r = run(['--spec', 'demo/fixed.json', '--browser', 'nope', '--out', mkdtempSync(join(tmpdir(), 'dshv-t-')), '--json']);
   assert.equal(r.status, 2, r.stdout + r.stderr);
