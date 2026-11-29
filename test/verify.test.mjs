@@ -174,6 +174,30 @@ test('new actions work, viewport is configurable, and ${ENV} secrets never reach
   }
 });
 
+test('report has a scope section; AI-drafted specs are flagged, normal specs are not', () => {
+  const normalOut = mkdtempSync(join(tmpdir(), 'dshv-t-'));
+  const normal = run(['--spec', 'demo/fixed.json', '--out', normalOut]);
+  assert.equal(normal.status, 0, normal.stdout + normal.stderr);
+  const normalHtml = readFileSync(join(normalOut, 'report.html'), 'utf8');
+  assert.match(normalHtml, /what this report does and does not cover/);
+  assert.match(normalHtml, /not run: firefox, webkit/);
+  assert.ok(!normalHtml.includes('AI-drafted and has not been human-reviewed'));
+
+  const dir = mkdtempSync(join(tmpdir(), 'dshv-ai-'));
+  const file = join(dir, 'spec.json');
+  writeFileSync(file, JSON.stringify({
+    aiDrafted: true,
+    steps: [
+      { action: 'goto', url: 'data:text/html,' + encodeURIComponent('<h1 id="t">hi</h1>') },
+      { action: 'expect_text', selector: '#t', text: 'hi' },
+    ],
+  }));
+  const out = join(dir, 'out');
+  const r = run(['--spec', file, '--out', out, '--json']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(readFileSync(join(out, 'report.html'), 'utf8'), /AI-drafted and has not been human-reviewed/);
+});
+
 test('environment/config errors exit 2 with verdict ERROR, not 1', () => {
   const r = run(['--spec', 'demo/fixed.json', '--browser', 'nope', '--out', mkdtempSync(join(tmpdir(), 'dshv-t-')), '--json']);
   assert.equal(r.status, 2, r.stdout + r.stderr);

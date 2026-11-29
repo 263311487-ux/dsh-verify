@@ -160,6 +160,7 @@ export async function generateSpec({ url, requirements = '', pageFacts, model, a
     spec.steps.unshift({ action: 'goto', url });
   }
   spec.title = spec.title || `AI-drafted acceptance spec for ${url}`;
+  spec.aiDrafted = true; // surfaced in the report until a human reviews and removes it
   return { spec, model: mdl, provider };
 }
 

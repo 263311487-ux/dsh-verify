@@ -384,6 +384,20 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
       <div class="detail">${esc(r.detail || '')}</div></div>${shot}${diffImg}</div>`;
   }).join('\n');
 
+  // Scope section: say what this run did NOT check, so PASS is not over-read.
+  const allEngines = ['chromium', 'firefox', 'webkit'];
+  const vpW = (spec.viewport || {}).width || 1280;
+  const vpH = (spec.viewport || {}).height || 800;
+  const scopeItems = [
+    `浏览器 / browser: ${engineName} (not run: ${allEngines.filter((e) => e !== engineName).join(', ')})`,
+    `视口 / viewport: ${vpW}x${vpH} (other sizes not checked)`,
+    `断言数 / assertions: ${assertionCount}; only behaviour written in the spec is checked`,
+    '未覆盖 / not covered: accessibility, performance, security, interactions outside the spec',
+    'PASS 只表示这些断言没发现问题，不证明应用完整 / PASS means these assertions found no problem, not that the app is complete',
+  ];
+  if (spec.aiDrafted) scopeItems.unshift('⚠ 此 spec 由 AI 起草，未经人工确认 / this spec was AI-drafted and has not been human-reviewed');
+  const scopeHtml = `<div class="row" style="display:block"><div class="meta"><code>scope</code> 检查范围 / what this report does and does not cover</div><ul class="detail">${scopeItems.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>`;
+
   const html = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>dsh-verify report</title>
 <style>
 body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0f1117;color:#e6e8ee;margin:0;padding:32px;line-height:1.6}
@@ -408,11 +422,12 @@ code{background:#1c212e;padding:1px 6px;border-radius:5px;font-size:12px}
 <div class="banner ${ok ? 'ok' : 'no'}"><span class="big">${ok ? '✅ 验收通过' : '❌ 验收未通过'}</span> — Agent 自测不可信，真实浏览器说了算。</div>
 ${failureShot ? `<div class="row fail"><div class="meta"><code>failure.png</code><div class="detail">页面在失败时的状态 / page state at failure</div></div><img class="shot" src="${failureShot}" alt="failure"></div>` : ''}
 ${rows}
+${scopeHtml}
 </div></body></html>`;
 
   await writeFile(join(outDir, 'report.html'), html);
   const failed = results.filter((r) => !r.ok).map((r) => ({ action: r.action, selector: r.selector || null, detail: r.detail || null }));
-  return { name: basename(specPath), ok, passed, total, failed, report: join(outDir, 'report.html') };
+  return { name: basename(specPath), ok, passed, total, failed, engine: engineName, assertions: assertionCount, aiDrafted: !!spec.aiDrafted, report: join(outDir, 'report.html') };
 }
 
 function printFailed(f) {
