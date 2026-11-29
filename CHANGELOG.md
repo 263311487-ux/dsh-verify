@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 — 2026-11-29
 
 - Fix: spec globs now work on Windows (paths normalised to `/`, `node_modules`/`.git` skipped).
 - Behaviour change: a spec with no `expect_*` step now FAILS; set `"allowNoAssertions": true` for smoke-only specs.
