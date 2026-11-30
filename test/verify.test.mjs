@@ -225,6 +225,25 @@ test('--all-browsers flags a spec that passes on one engine and fails on another
   assert.match(out.inconsistent[0].detail, /chromium=FAIL/);
 });
 
+test('locators: testId, label, role+roleName and byText resolve elements', () => {
+  const html = `<label for="u">Name</label><input id="u"><button data-testid="go" onclick="document.getElementById('o').textContent='done'">Go</button><p id="o"></p>`;
+  const dir = mkdtempSync(join(tmpdir(), 'dshv-loc-'));
+  const file = join(dir, 'spec.json');
+  writeFileSync(file, JSON.stringify({
+    steps: [
+      { action: 'goto', url: 'data:text/html,' + encodeURIComponent(html) },
+      { action: 'fill', label: 'Name', text: 'bob' },
+      { action: 'expect_value', label: 'Name', value: 'bob' },
+      { action: 'click', testId: 'go' },
+      { action: 'expect_text', selector: '#o', text: 'done', exact: true },
+      { action: 'click', role: 'button', roleName: 'Go' },
+      { action: 'expect_visible', byText: 'done' },
+    ],
+  }));
+  const r = run(['--spec', file, '--out', join(dir, 'out'), '--json']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
 test('environment/config errors exit 2 with verdict ERROR, not 1', () => {
   const r = run(['--spec', 'demo/fixed.json', '--browser', 'nope', '--out', mkdtempSync(join(tmpdir(), 'dshv-t-')), '--json']);
   assert.equal(r.status, 2, r.stdout + r.stderr);
