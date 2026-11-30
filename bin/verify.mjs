@@ -130,12 +130,22 @@ export function comparePng(bufA, bufB, { tolerance = 10 } = {}) {
 
 async function snap(page, step) {
   if (step.selector) {
-    return page.locator(step.selector).first().screenshot({ fullPage: step.full !== false });
+    return loc(page, step).first().screenshot({ fullPage: step.full !== false });
   }
   return page.screenshot({ fullPage: step.full !== false });
 }
 
 const BROWSERS = { chromium, firefox, webkit };
+
+// Resolve the target element: selector (CSS) or testId / role (+roleName) / label / byText.
+const hasLoc = (s) => !!(s.selector || s.testId || s.role || s.label || s.byText);
+function loc(page, s) {
+  if (s.testId) return page.getByTestId(s.testId);
+  if (s.role) return page.getByRole(s.role, s.roleName ? { name: s.roleName } : {});
+  if (s.label) return page.getByLabel(s.label);
+  if (s.byText) return page.getByText(s.byText);
+  return page.locator(s.selector);
+}
 
 // Replace ${NAME} with process.env.NAME at execution time only; the original placeholder
 // stays in results/reports so secrets never leak. Unset variables fail by name, never by value.
@@ -174,8 +184,9 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
   const baseDir = join(baselineDir ? resolve(baselineDir) : join(outDir, 'baselines'), engineName);
   const strict = !!(strictBaselines || spec.strictBaselines);
 
-  const fail = (step, msg) => results.push({ ...step, ok: false, detail: msg });
-  const pass = (step, detail) => results.push({ ...step, ok: true, detail: detail || 'ok' });
+  let stepStart = Date.now(); // reset at the start of every step; durationMs is recorded when the step settles
+  const fail = (step, msg) => results.push({ ...step, ok: false, detail: msg, durationMs: Date.now() - stepStart });
+  const pass = (step, detail) => results.push({ ...step, ok: true, detail: detail || 'ok', durationMs: Date.now() - stepStart });
 
   let page = null;
   let failureShot = null;
@@ -187,38 +198,43 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
     const networkErrors = [];
     page.on('pageerror', (e) => { results.push({ action: 'pageerror', ok: false, detail: String(e) }); });
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
-    page.on('response', (r) => { if (r.status() >= 400) networkErrors.push(`${r.status()} ${r.url()}`); });
+    const responses = []; // every response seen; bodies are read lazily by expect_response
+    page.on('response', (r) => {
+      responses.push(r);
+      if (r.status() >= 400) networkErrors.push(`${r.status()} ${r.url()}`);
+    });
     page.on('requestfailed', (r) => { networkErrors.push(`failed ${r.url()}`); });
 
     for (const step of spec.steps || []) {
       const a = step.action;
+      stepStart = Date.now();
       try {
         if (a === 'goto') { await page.goto(step.url || base + (step.path || '/index.html'), { waitUntil: 'load' }); pass(step, page.url()); }
         else if (a === 'wait') { await page.waitForTimeout(step.ms || 500); pass(step, `${step.ms || 500}ms`); }
         else if (a === 'click') {
           const n = step.count || 1;
-          for (let i = 0; i < n; i++) { await page.click(step.selector); await page.waitForTimeout(80); }
+          for (let i = 0; i < n; i++) { await loc(page, step).first().click(); await page.waitForTimeout(80); }
           pass(step, `${n}x ${step.selector}`);
         }
-        else if (a === 'fill') { await page.fill(step.selector, expandEnv(step.text)); pass(step, step.selector); }
-        else if (a === 'hover') { await page.hover(step.selector); pass(step, step.selector); }
+        else if (a === 'fill') { await loc(page, step).first().fill(expandEnv(step.text)); pass(step, step.selector); }
+        else if (a === 'hover') { await loc(page, step).first().hover(); pass(step, step.selector); }
         else if (a === 'press') {
           if (!step.key) fail(step, 'press needs "key"');
           else {
-            if (step.selector) await page.press(step.selector, step.key); else await page.keyboard.press(step.key);
+            if (hasLoc(step)) await loc(page, step).first().press(step.key); else await page.keyboard.press(step.key);
             pass(step, `${step.key}${step.selector ? ' on ' + step.selector : ''}`);
           }
         }
-        else if (a === 'select') { await page.selectOption(step.selector, expandEnv(step.value)); pass(step, `${step.selector} = ${step.value}`); }
+        else if (a === 'select') { await loc(page, step).first().selectOption(expandEnv(step.value)); pass(step, `${step.selector} = ${step.value}`); }
         else if (a === 'check') {
-          if (step.checked === false) await page.uncheck(step.selector); else await page.check(step.selector);
+          if (step.checked === false) await loc(page, step).first().uncheck(); else await loc(page, step).first().check();
           pass(step, `${step.checked === false ? 'unchecked' : 'checked'} ${step.selector}`);
         }
         else if (a === 'expect_visible') {
           const want = step.present !== false;
           let vis = false;
           const ok = await poll(step.timeout, async () => {
-            vis = await page.locator(step.selector).first().isVisible().catch(() => false);
+            vis = await loc(page, step).first().isVisible().catch(() => false);
             return vis === want;
           });
           (ok ? pass : fail)(step, `visible=${vis} want ${want}`);
@@ -227,7 +243,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           if (typeof step.count !== 'number') fail(step, 'expect_count needs a numeric "count"');
           else {
             let n = -1;
-            const ok = await poll(step.timeout, async () => { n = await page.locator(step.selector).count(); return n === step.count; });
+            const ok = await poll(step.timeout, async () => { n = await loc(page, step).count(); return n === step.count; });
             (ok ? pass : fail)(step, `count=${n} want ${step.count}`);
           }
         }
@@ -236,7 +252,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           const want = expandEnv(raw);
           const masked = raw !== want; // value came from ${ENV}: never print it
           let v = null;
-          const ok = await poll(step.timeout, async () => { v = await page.locator(step.selector).first().inputValue({ timeout: READ_TIMEOUT }).catch(() => null); return v === want; });
+          const ok = await poll(step.timeout, async () => { v = await loc(page, step).first().inputValue({ timeout: READ_TIMEOUT }).catch(() => null); return v === want; });
           (ok ? pass : fail)(step, masked ? `value ${ok ? 'matches' : 'differs from'} ${raw}` : `value="${v}" want "${raw}"`);
         }
         else if (a === 'expect_attribute') {
@@ -244,7 +260,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           else {
             let v = null;
             const ok = await poll(step.timeout, async () => {
-              v = await page.locator(step.selector).first().getAttribute(step.name, { timeout: READ_TIMEOUT }).catch(() => null);
+              v = await loc(page, step).first().getAttribute(step.name, { timeout: READ_TIMEOUT }).catch(() => null);
               return step.value === undefined ? v !== null : v === String(step.value);
             });
             (ok ? pass : fail)(step, `${step.name}="${v}"${step.value !== undefined ? ` want "${step.value}"` : ' want present'}`);
@@ -254,7 +270,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           const target = String(step.text).trim();
           let text = '';
           const ok = await poll(step.timeout, async () => {
-            text = ((await page.locator(step.selector).first().textContent({ timeout: READ_TIMEOUT }).catch(() => null)) || '').trim();
+            text = ((await loc(page, step).first().textContent({ timeout: READ_TIMEOUT }).catch(() => null)) || '').trim();
             return step.exact ? text === target : text.includes(target);
           });
           (ok ? pass : fail)(step, ok || text !== '' ? `got "${text}"` : `got "" (element ${step.selector} not readable within ${step.timeout ?? DEFAULT_POLL_TIMEOUT}ms; page may be slow or the selector missing)`);
@@ -263,20 +279,20 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           const want = step.present !== false;
           let cls = null;
           const ok = await poll(step.timeout, async () => {
-            cls = await page.locator(step.selector).first().getAttribute('class', { timeout: READ_TIMEOUT }).catch(() => null);
+            cls = await loc(page, step).first().getAttribute('class', { timeout: READ_TIMEOUT }).catch(() => null);
             const present = String(step.class).split(/\s+/).every((c) => cls && cls.split(/\s+/).includes(c));
             return present === want;
           });
           (ok ? pass : fail)(step, `class="${cls}" want ${want ? 'has' : 'lacks'} "${step.class}"`);
         }
         else if (a === 'capture_style') {
-          const val = await page.locator(step.selector).first().evaluate((el, prop) => getComputedStyle(el)[prop], step.prop);
+          const val = await loc(page, step).first().evaluate((el, prop) => getComputedStyle(el)[prop], step.prop);
           page.__vars = page.__vars || {}; page.__vars[step.var] = val;
           pass(step, `${step.var} = ${val}`);
         }
         else if (a === 'expect_style_changed') {
           const before = (page.__vars || {})[step.var];
-          const now = await page.locator(step.selector).first().evaluate((el, prop) => getComputedStyle(el)[prop], step.prop);
+          const now = await loc(page, step).first().evaluate((el, prop) => getComputedStyle(el)[prop], step.prop);
           (before !== now ? pass : fail)(step, `before "${before}" now "${now}"`);
         }
         else if (a === 'expect_url_contains') {
@@ -294,6 +310,30 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           const want = step.present !== false;
           const hasErr = consoleErrors.length > 0;
           (hasErr === want ? pass : fail)(step, hasErr ? consoleErrors.slice(0, 3).join(' | ') : 'no console errors');
+        }
+        else if (a === 'expect_response') {
+          if (!step.urlContains) fail(step, 'expect_response needs "urlContains"');
+          else {
+            let seen = 'no matching response';
+            const ok = await poll(step.timeout, async () => {
+              const method = step.method ? String(step.method).toUpperCase() : null;
+              const matches = responses.filter((r) => r.url().includes(step.urlContains) && (!method || r.request().method() === method));
+              if (matches.length === 0) { seen = 'no matching response'; return false; }
+              for (const r of matches) {
+                const st = r.status();
+                const statusOk = step.status != null ? st === step.status : (st >= 200 && st < 300);
+                let bodyOk = true;
+                if (step.bodyContains != null) {
+                  const body = await r.text().catch(() => null);
+                  bodyOk = body !== null && body.includes(String(step.bodyContains));
+                }
+                seen = `${r.request().method()} ${st} ${r.url()}`;
+                if (statusOk && bodyOk) return true;
+              }
+              return false;
+            });
+            (ok ? pass : fail)(step, ok ? seen : `${seen} (want ${step.status != null ? 'status ' + step.status : '2xx'}${step.bodyContains != null ? ', body containing the given text' : ''})`);
+          }
         }
         else if (a === 'expect_network_errors') {
           const want = step.present !== false;
@@ -384,7 +424,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
       ${r.text ? ` <code>"${esc(r.text)}"</code>` : ''}
       ${r.class ? ` <code>.${esc(r.class)}</code>` : ''}
       ${r.prop ? ` <code>${esc(r.prop)}</code>` : ''}
-      <div class="detail">${esc(r.detail || '')}</div></div>${shot}${diffImg}</div>`;
+      <div class="detail">${esc(r.detail || '')}${r.durationMs != null ? ` <span class="meta">· ${r.durationMs}ms</span>` : ''}</div></div>${shot}${diffImg}</div>`;
   }).join('\n');
 
   // Scope section: say what this run did NOT check, so PASS is not over-read.
@@ -430,7 +470,7 @@ ${scopeHtml}
 
   await writeFile(join(outDir, 'report.html'), html);
   const failed = results.filter((r) => !r.ok).map((r) => ({ action: r.action, selector: r.selector || null, detail: r.detail || null }));
-  return { name: basename(specPath), ok, passed, total, failed, engine: engineName, assertions: assertionCount, aiDrafted: !!spec.aiDrafted, report: join(outDir, 'report.html') };
+  return { name: basename(specPath), ok, passed, total, failed, steps: results.map((r) => ({ action: r.action, ok: r.ok, durationMs: r.durationMs ?? null })), engine: engineName, assertions: assertionCount, aiDrafted: !!spec.aiDrafted, report: join(outDir, 'report.html') };
 }
 
 function printFailed(f) {
@@ -499,7 +539,7 @@ async function main() {
     process.stdout.write(JSON.stringify({
       verdict: allOk ? 'PASS' : (hasInfra ? 'ERROR' : 'FAIL'),
       inconsistent,
-      specs: results.map((r) => ({ name: r.name, engine: r.engine, verdict: r.ok ? 'PASS' : (r.infra ? 'ERROR' : 'FAIL'), passed: r.passed, total: r.total, failed: r.failed, report: r.report })),
+      specs: results.map((r) => ({ name: r.name, engine: r.engine, verdict: r.ok ? 'PASS' : (r.infra ? 'ERROR' : 'FAIL'), passed: r.passed, total: r.total, failed: r.failed, steps: r.steps, report: r.report })),
       passed: results.filter((r) => r.ok).length,
       total: results.length,
     }) + '\n');
