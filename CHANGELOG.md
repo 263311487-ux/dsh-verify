@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 — 2026-12-01
+
+- Add element locators: testId, role (+ roleName), label, byText in addition to selector.
+- Record per-step durationMs in the HTML report and in --json (steps).
+- Add expect_response: assert status and body of a real network response.
+- Docs: correct default assertion timeout to 5000ms.
+
 ## 0.10.0 — 2026-11-29
 
 - Fix: spec globs now work on Windows (paths normalised to `/`, `node_modules`/`.git` skipped).
@@ -7,7 +14,7 @@
 - Add `--ci` (missing screenshot baseline fails) and `--baseline-dir`; baselines are stored per browser.
 - Add `maxDiffPixels` for `expect_screenshot`, reported alongside the percentage.
 - Exit codes: 0 passed, 1 acceptance failed, 2 environment/config error (`--json` verdict `ERROR`).
-- `expect_text`, `expect_class`, `expect_url_contains` now retry until `timeout` (default 3000ms).
+- `expect_text`, `expect_class`, `expect_url_contains` now retry until `timeout` (default 5000ms).
 - A failed run saves `failure.png` and shows it in the report.
 - New actions: `hover`, `press`, `select`, `check`, `expect_visible`, `expect_count`, `expect_value`, `expect_attribute`; `spec.viewport`; `${ENV_VAR}` in `fill`/`select`/`expect_value` (never printed).
 - Removed the per-run star prompt from CLI output.
