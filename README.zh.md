@@ -106,7 +106,7 @@ npx dsh-verify --spec spec.json
 - ✅ 真实 Chromium（Playwright 驱动，默认无头）
 - ✅ 校验**计算样式**而不是 class 列表（正是能抓到"class 切了但 CSS 没写"的那类问题）
 - ✅ 视觉回归：像素级截图对比 + 红色高亮差异图；`maxDiffPixels` 限制差异像素数，基线按浏览器分目录存放，`--baseline-dir` 指定基线位置，`--ci` 让缺失基线直接判失败
-- ✅ 动作与断言：新增 `hover`、`press`、`select`、`check`、`expect_visible`、`expect_count`、`expect_value`、`expect_attribute`；断言会重试到 `timeout`（默认 3000 ms）；`spec.viewport` 可设置视口；`fill`、`select`、`expect_value` 支持 `${ENV_VAR}`，值只在运行时代入，不写入报告和标准输出
+- ✅ 动作与断言：新增 `hover`、`press`、`select`、`check`、`expect_visible`、`expect_count`、`expect_value`、`expect_attribute`；断言会重试到 `timeout`（默认 5000 ms）；元素可用 `selector`（CSS）或 `testId`、`role`（配 `roleName`）、`label`、`byText` 定位；`expect_response` 按 URL、方法断言真实网络响应的状态码和响应体（默认要求 2xx），能抓到界面显示成功而接口失败的情况；每一步记录耗时（`--json` 的 `durationMs`，HTML 报告里显示毫秒数）；`spec.viewport` 可设置视口；`fill`、`select`、`expect_value` 支持 `${ENV_VAR}`，值只在运行时代入，不写入报告和标准输出
 - ✅ 失败时自动保存 `failure.png`，报告末尾有"检查范围"一节，写明本次检查了什么、没检查什么
 - ✅ AI 起草检查清单：`dsh-verify gen --url <url> --run`
 - ✅ MCP 服务 + GitHub Action + HTML 报告；退出码：`0` 全部通过，`1` 验收失败，`2` 环境或配置错误（`--json` 的 verdict 为 `ERROR`）
