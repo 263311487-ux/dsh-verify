@@ -268,12 +268,12 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
         }
         else if (a === 'expect_text') {
           const target = String(step.text).trim();
-          let text = '';
+          let text = ''; let readErr = '';
           const ok = await poll(step.timeout, async () => {
-            text = ((await loc(page, step).first().textContent({ timeout: READ_TIMEOUT }).catch(() => null)) || '').trim();
+            text = ((await loc(page, step).first().textContent({ timeout: READ_TIMEOUT }).catch((e) => { readErr = String((e && e.message) || e).split('\n')[0].slice(0, 160); return null; })) || '').trim();
             return step.exact ? text === target : text.includes(target);
           });
-          (ok ? pass : fail)(step, ok || text !== '' ? `got "${text}"` : `got "" (element ${step.selector} not readable within ${step.timeout ?? DEFAULT_POLL_TIMEOUT}ms; page may be slow or the selector missing)`);
+          (ok ? pass : fail)(step, ok || text !== '' ? `got "${text}"` : `got "" (element ${step.selector} not readable within ${step.timeout ?? DEFAULT_POLL_TIMEOUT}ms; page may be slow or the selector missing${readErr ? '; last read error: ' + readErr : ''})`);
         }
         else if (a === 'expect_class') {
           const want = step.present !== false;
