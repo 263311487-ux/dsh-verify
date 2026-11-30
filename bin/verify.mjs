@@ -184,8 +184,9 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
   const baseDir = join(baselineDir ? resolve(baselineDir) : join(outDir, 'baselines'), engineName);
   const strict = !!(strictBaselines || spec.strictBaselines);
 
-  const fail = (step, msg) => results.push({ ...step, ok: false, detail: msg });
-  const pass = (step, detail) => results.push({ ...step, ok: true, detail: detail || 'ok' });
+  let stepStart = Date.now(); // reset at the start of every step; durationMs is recorded when the step settles
+  const fail = (step, msg) => results.push({ ...step, ok: false, detail: msg, durationMs: Date.now() - stepStart });
+  const pass = (step, detail) => results.push({ ...step, ok: true, detail: detail || 'ok', durationMs: Date.now() - stepStart });
 
   let page = null;
   let failureShot = null;
@@ -202,6 +203,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
 
     for (const step of spec.steps || []) {
       const a = step.action;
+      stepStart = Date.now();
       try {
         if (a === 'goto') { await page.goto(step.url || base + (step.path || '/index.html'), { waitUntil: 'load' }); pass(step, page.url()); }
         else if (a === 'wait') { await page.waitForTimeout(step.ms || 500); pass(step, `${step.ms || 500}ms`); }
@@ -394,7 +396,7 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
       ${r.text ? ` <code>"${esc(r.text)}"</code>` : ''}
       ${r.class ? ` <code>.${esc(r.class)}</code>` : ''}
       ${r.prop ? ` <code>${esc(r.prop)}</code>` : ''}
-      <div class="detail">${esc(r.detail || '')}</div></div>${shot}${diffImg}</div>`;
+      <div class="detail">${esc(r.detail || '')}${r.durationMs != null ? ` <span class="meta">· ${r.durationMs}ms</span>` : ''}</div></div>${shot}${diffImg}</div>`;
   }).join('\n');
 
   // Scope section: say what this run did NOT check, so PASS is not over-read.
@@ -440,7 +442,7 @@ ${scopeHtml}
 
   await writeFile(join(outDir, 'report.html'), html);
   const failed = results.filter((r) => !r.ok).map((r) => ({ action: r.action, selector: r.selector || null, detail: r.detail || null }));
-  return { name: basename(specPath), ok, passed, total, failed, engine: engineName, assertions: assertionCount, aiDrafted: !!spec.aiDrafted, report: join(outDir, 'report.html') };
+  return { name: basename(specPath), ok, passed, total, failed, steps: results.map((r) => ({ action: r.action, ok: r.ok, durationMs: r.durationMs ?? null })), engine: engineName, assertions: assertionCount, aiDrafted: !!spec.aiDrafted, report: join(outDir, 'report.html') };
 }
 
 function printFailed(f) {
@@ -509,7 +511,7 @@ async function main() {
     process.stdout.write(JSON.stringify({
       verdict: allOk ? 'PASS' : (hasInfra ? 'ERROR' : 'FAIL'),
       inconsistent,
-      specs: results.map((r) => ({ name: r.name, engine: r.engine, verdict: r.ok ? 'PASS' : (r.infra ? 'ERROR' : 'FAIL'), passed: r.passed, total: r.total, failed: r.failed, report: r.report })),
+      specs: results.map((r) => ({ name: r.name, engine: r.engine, verdict: r.ok ? 'PASS' : (r.infra ? 'ERROR' : 'FAIL'), passed: r.passed, total: r.total, failed: r.failed, steps: r.steps, report: r.report })),
       passed: results.filter((r) => r.ok).length,
       total: results.length,
     }) + '\n');

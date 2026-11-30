@@ -244,6 +244,15 @@ test('locators: testId, label, role+roleName and byText resolve elements', () =>
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 
+test('--json reports per-step durationMs', () => {
+  const r = run(['--spec', 'demo/fixed.json', '--out', mkdtempSync(join(tmpdir(), 'dshv-t-')), '--json']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  const s = out.specs[0];
+  assert.equal(s.steps.length, s.total);
+  assert.ok(s.steps.every((x) => typeof x.durationMs === 'number' && x.durationMs >= 0));
+});
+
 test('environment/config errors exit 2 with verdict ERROR, not 1', () => {
   const r = run(['--spec', 'demo/fixed.json', '--browser', 'nope', '--out', mkdtempSync(join(tmpdir(), 'dshv-t-')), '--json']);
   assert.equal(r.status, 2, r.stdout + r.stderr);
