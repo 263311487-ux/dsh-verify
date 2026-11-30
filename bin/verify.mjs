@@ -198,7 +198,11 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
     const networkErrors = [];
     page.on('pageerror', (e) => { results.push({ action: 'pageerror', ok: false, detail: String(e) }); });
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
-    page.on('response', (r) => { if (r.status() >= 400) networkErrors.push(`${r.status()} ${r.url()}`); });
+    const responses = []; // every response seen; bodies are read lazily by expect_response
+    page.on('response', (r) => {
+      responses.push(r);
+      if (r.status() >= 400) networkErrors.push(`${r.status()} ${r.url()}`);
+    });
     page.on('requestfailed', (r) => { networkErrors.push(`failed ${r.url()}`); });
 
     for (const step of spec.steps || []) {
@@ -306,6 +310,30 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
           const want = step.present !== false;
           const hasErr = consoleErrors.length > 0;
           (hasErr === want ? pass : fail)(step, hasErr ? consoleErrors.slice(0, 3).join(' | ') : 'no console errors');
+        }
+        else if (a === 'expect_response') {
+          if (!step.urlContains) fail(step, 'expect_response needs "urlContains"');
+          else {
+            let seen = 'no matching response';
+            const ok = await poll(step.timeout, async () => {
+              const method = step.method ? String(step.method).toUpperCase() : null;
+              const matches = responses.filter((r) => r.url().includes(step.urlContains) && (!method || r.request().method() === method));
+              if (matches.length === 0) { seen = 'no matching response'; return false; }
+              for (const r of matches) {
+                const st = r.status();
+                const statusOk = step.status != null ? st === step.status : (st >= 200 && st < 300);
+                let bodyOk = true;
+                if (step.bodyContains != null) {
+                  const body = await r.text().catch(() => null);
+                  bodyOk = body !== null && body.includes(String(step.bodyContains));
+                }
+                seen = `${r.request().method()} ${st} ${r.url()}`;
+                if (statusOk && bodyOk) return true;
+              }
+              return false;
+            });
+            (ok ? pass : fail)(step, ok ? seen : `${seen} (want ${step.status != null ? 'status ' + step.status : '2xx'}${step.bodyContains != null ? ', body containing the given text' : ''})`);
+          }
         }
         else if (a === 'expect_network_errors') {
           const want = step.present !== false;

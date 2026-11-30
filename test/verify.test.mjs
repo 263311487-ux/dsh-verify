@@ -253,6 +253,28 @@ test('--json reports per-step durationMs', () => {
   assert.ok(s.steps.every((x) => typeof x.durationMs === 'number' && x.durationMs >= 0));
 });
 
+test('expect_response checks status and body of a real network response', () => {
+  const site = mkdtempSync(join(tmpdir(), 'dshv-resp-'));
+  writeFileSync(join(site, 'index.html'), '<h1>ok</h1><script>fetch("/data.json");fetch("/missing.json")</script>');
+  writeFileSync(join(site, 'data.json'), '{"saved":true}');
+  const run1 = (steps) => {
+    const file = join(site, 'spec-' + Math.random().toString(36).slice(2) + '.json');
+    writeFileSync(file, JSON.stringify({ serve: site, steps: [{ action: 'goto', path: '/index.html' }, ...steps] }));
+    return run(['--spec', file, '--out', join(site, 'out'), '--json']);
+  };
+  const good = run1([
+    { action: 'expect_response', urlContains: '/data.json', bodyContains: 'saved', timeout: 3000 },
+    { action: 'expect_response', urlContains: '/missing.json', status: 404, timeout: 3000 },
+  ]);
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  const bad = run1([{ action: 'expect_response', urlContains: '/missing.json', timeout: 1000 }]);
+  assert.equal(bad.status, 1, 'a 404 must not satisfy the default 2xx expectation');
+  const badBody = run1([{ action: 'expect_response', urlContains: '/data.json', bodyContains: 'nope', timeout: 1000 }]);
+  assert.equal(badBody.status, 1, 'wrong body must fail');
+  const none = run1([{ action: 'expect_response', urlContains: '/never', timeout: 500 }]);
+  assert.equal(none.status, 1, 'no matching response must fail');
+});
+
 test('environment/config errors exit 2 with verdict ERROR, not 1', () => {
   const r = run(['--spec', 'demo/fixed.json', '--browser', 'nope', '--out', mkdtempSync(join(tmpdir(), 'dshv-t-')), '--json']);
   assert.equal(r.status, 2, r.stdout + r.stderr);
