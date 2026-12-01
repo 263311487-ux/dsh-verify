@@ -83,6 +83,23 @@ test('unsupported statements are reported, never rewritten', () => {
   assert.equal(skipped.length, 5);
 });
 
+// Strings below are the real output of playwright-core 1.62.1 asLocator('javascript', selector),
+// captured by a one-off script; they pin the shapes parseLocator relies on.
+test('parseLocator handles real asLocator output', () => {
+  assert.deepEqual(parseLocator("getByTestId('count')"), { testId: 'count' });
+  assert.deepEqual(parseLocator("getByRole('button', { name: 'Add' })"), { role: 'button', roleName: 'Add' });
+  assert.deepEqual(parseLocator("getByRole('link')"), { role: 'link' });
+  assert.deepEqual(parseLocator("getByLabel('Email')"), { label: 'Email' });
+  assert.deepEqual(parseLocator("getByText('Hi')"), { byText: 'Hi' });
+  assert.deepEqual(parseLocator("locator('#count-btn')"), { selector: '#count-btn' });
+});
+
+test('parseLocator rejects real asLocator output it cannot reproduce', () => {
+  assert.equal(parseLocator("getByRole('button', { name: 'Add', exact: true })"), null);
+  assert.equal(parseLocator("getByPlaceholder('Search')"), null);
+  assert.equal(parseLocator("locator('div').first()"), null);
+});
+
 test('toSpec wraps steps with a title', () => {
   const { spec } = toSpec("await page.goto('http://x/');", { title: 'demo' });
   assert.equal(spec.title, 'demo');
