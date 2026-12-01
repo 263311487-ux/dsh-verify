@@ -100,6 +100,41 @@ test('parseLocator rejects real asLocator output it cannot reproduce', () => {
   assert.equal(parseLocator("locator('div').first()"), null);
 });
 
+// Captured from Playwright 1.62.1's internal recorder driven by real mouse/keyboard events (headless Chromium).
+test('a real recorder session converts cleanly and ignores the teardown lines', () => {
+  const src = String.raw`const { chromium } = require('playwright');
+
+(async () => {
+  const browser = await chromium.launch({
+    headless: false
+  });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto('data:text/html,x');
+  await page.getByRole('textbox', { name: 'Name' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Ann');
+  await page.getByRole('textbox', { name: 'Name' }).press('Enter');
+  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('checkbox', { name: 'Agree' }).check();
+  await page.close();
+
+  // ---------------------
+  await context.close();
+  await browser.close();
+})();`;
+  const { steps, skipped } = convertCodegen(src);
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(steps, [
+    { action: 'goto', url: 'data:text/html,x' },
+    { action: 'click', role: 'textbox', roleName: 'Name' },
+    { action: 'fill', role: 'textbox', roleName: 'Name', text: 'Ann' },
+    { action: 'press', role: 'textbox', roleName: 'Name', key: 'Enter' },
+    { action: 'click', role: 'button', roleName: 'Add', count: 2 },
+    { action: 'check', role: 'checkbox', roleName: 'Agree' },
+  ]);
+});
+
 test('toSpec wraps steps with a title', () => {
   const { spec } = toSpec("await page.goto('http://x/');", { title: 'demo' });
   assert.equal(spec.title, 'demo');

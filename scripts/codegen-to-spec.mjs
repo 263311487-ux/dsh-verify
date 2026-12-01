@@ -40,6 +40,7 @@ export function convertCodegen(source) {
   for (const raw of lines) {
     const line = raw.replace(/^\/\/\s*(?=await expect)/, '');
     if (!/^await /.test(line)) continue; // imports, test(...) wrappers, braces, comments
+    if (/^await (page\d*|context|browser)\.close\(\);$/.test(line)) continue; // codegen's trailing teardown, not a user action
 
     let m = /^await page\.goto\((.+)\);$/.exec(line);
     if (m) {
