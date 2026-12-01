@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.2 — 2026-12-01
+
+- Fix: `dsh-verify --version` and `-v` now print the package version; before, `--version` printed the usage text.
+- Verification scope: covered by a new test that runs the CLI and compares its output with package.json.
+
 ## 0.13.1 — 2026-12-01
 
 - Fix: `dsh-verify check` now fails on an empty page (a body with no visible text, image, canvas, svg, video, iframe or form control). Before, `<body></body>` passed, which contradicted the documented behaviour.

@@ -33,6 +33,7 @@ options:
 
 exit codes: 0 all passed | 1 acceptance failed | 2 environment/config error
   --help          show this help
+  --version, -v   print the version
 
 actions:
   ${ALL_ACTIONS.join(' ')}
@@ -511,6 +512,11 @@ async function main() {
   if (process.argv[2] === 'gen') {
     const { main: genMain } = await import('./gen.mjs');
     return genMain();
+  }
+  if (has('version') || process.argv[2] === '-v') {
+    const { readFileSync } = await import('node:fs');
+    process.stdout.write(JSON.parse(readFileSync(join(ROOT, '..', 'package.json'), 'utf8')).version + '\n');
+    process.exit(0);
   }
   if (has('help')) { process.stdout.write(HELP); process.exit(0); }
   const pattern = arg('spec');
