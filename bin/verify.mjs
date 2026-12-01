@@ -16,6 +16,7 @@ Agents self-test and pass. Real browsers tell the truth.
 
 usage: dsh-verify --spec <spec.json|glob> [options]
        dsh-verify init [directory]   create a zero-key starter (new directory only)
+       dsh-verify record <url>       click through once in a codegen window; convert it into a spec (unverified against real recordings)
 
 options:
   --spec <file>   JSON acceptance spec; supports globs like "specs/*.json" (required)
@@ -481,6 +482,10 @@ async function main() {
   if (process.argv[2] === 'init') {
     const { main: initMain } = await import('./init.mjs');
     return initMain(process.argv.slice(3));
+  }
+  if (process.argv[2] === 'record') {
+    const { main: recordMain } = await import('./record.mjs');
+    return recordMain(process.argv.slice(3));
   }
   if (process.argv[2] === 'gen') {
     const { main: genMain } = await import('./gen.mjs');
