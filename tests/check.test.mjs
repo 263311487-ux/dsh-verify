@@ -47,3 +47,30 @@ test('check rejects a missing url and non-http schemes with exit 2', async () =>
     assert.equal(await run(['file:///x']), 2);
   } finally { process.stderr.write = err; }
 });
+
+test('check fails on an empty page', async () => {
+  const { s, url } = await serve((q, r) => r.end('<html><body></body></html>'));
+  try {
+    const out = await mkdtemp(join(tmpdir(), 'dshv-chk-'));
+    assert.equal(await run([url, '--out', out]), 1);
+  } finally { s.close(); }
+});
+
+test('check passes on a page whose content renders late', async () => {
+  const { s, url } = await serve((q, r) => r.end('<body><script>setTimeout(() => { document.body.textContent = "late"; }, 1500)</script></body>'));
+  try {
+    const out = await mkdtemp(join(tmpdir(), 'dshv-chk-'));
+    assert.equal(await run([url, '--out', out]), 0);
+  } finally { s.close(); }
+});
+
+test('check exits 2 when the server is not reachable', async () => {
+  const { s, url } = await serve((q, r) => r.end('x'));
+  await new Promise((res) => s.close(res));
+  const err = process.stderr.write;
+  process.stderr.write = () => true;
+  try {
+    const out = await mkdtemp(join(tmpdir(), 'dshv-chk-'));
+    assert.equal(await run([url, '--out', out]), 2);
+  } finally { process.stderr.write = err; }
+});
