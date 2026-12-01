@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 — 2026-12-01
+
+- Add `dsh-verify record <url>`: opens a Playwright codegen window and converts the recording into a spec (goto, click, fill, hover, press, select, check, simple assertions). Statements that cannot be converted are listed, never silently rewritten. An existing output file is never overwritten.
+- Verification scope: the converter is unit-tested and checked against output from Playwright 1.62.1's recorder driven by real input events in headless Chromium. The subprocess path that launches codegen in a headed window has not been verified yet.
+- A recording contains no assertions; add `expect_*` steps by hand (a spec without any fails).
+
 ## 0.11.0 — 2026-12-01
 
 - Add element locators: testId, role (+ roleName), label, byText in addition to selector.
