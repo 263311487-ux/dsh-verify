@@ -39,7 +39,9 @@ Open either HTML report with its adjacent PNG file. The failing spec deliberatel
 
 `init [directory]` only writes a local fixture and two JSON specs. It never calls an LLM, launches a browser, or downloads anything. The destination must be new (its parent must exist); existing directories, files, and symlinks are refused without changes. No force/overwrite option. GitHub package and browser installation require internet; these starter checks use localhost only. `gen` and MCP `generate_and_verify` are optional, separate features that require an LLM key.
 
-To check your own app, edit the JSON steps; keep `serve` for static files or use `base` for an existing URL. `serve` paths resolve from the command's current directory, not the spec file. A PASS applies only to the supplied checks in that run; it does not establish complete coverage, security, accessibility, or independent authorship. The app and spec may come from the same agent; review the spec separately when independence matters. Reports retain assertion details and explicitly requested screenshots, not a complete audit trail.
+**Fastest check of your own running app, no spec needed:** `npx dsh-verify check http://localhost:3000`. It opens the page in a real browser and fails on uncaught page errors, console errors, failed or 4xx/5xx requests, or an empty page (exit 0 = passed, 1 = failed, 2 = usage/environment error). A PASS covers only these generic checks, not your app's behavior; for that, write a spec.
+
+To check your own app with a spec, edit the JSON steps; keep `serve` for static files or use `base` for an existing URL. `serve` paths resolve from the command's current directory, not the spec file. A PASS applies only to the supplied checks in that run; it does not establish complete coverage, security, accessibility, or independent authorship. The app and spec may come from the same agent; review the spec separately when independence matters. Reports retain assertion details and explicitly requested screenshots, not a complete audit trail.
 
 ![dsh-verify — Agents say done. The browser proves it.](assets/social-preview.svg)
 
