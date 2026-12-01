@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 — 2026-12-01
+
+- Add `dsh-verify check <url>`: a zero-config smoke check of a running page, no spec needed. It fails on uncaught page errors, console errors, failed or 4xx/5xx requests, or an empty page, and saves a screenshot and report. Exit codes: 0 passed, 1 failed, 2 usage/environment error.
+- Verification scope: tested against local http pages only (a clean page and a page with a console error and a 404). Pages that need login, redirect heavily or load slowly have not been tried; the page wait is a fixed 1 second.
+- A PASS covers only these generic checks, not app-specific behavior; write a spec for that.
+- Docs: the install command no longer pins a version.
+
 ## 0.12.0 — 2026-12-01
 
 - Add `dsh-verify record <url>`: opens a Playwright codegen window and converts the recording into a spec (goto, click, fill, hover, press, select, check, simple assertions). Statements that cannot be converted are listed, never silently rewritten. An existing output file is never overwritten.
