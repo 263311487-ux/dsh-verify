@@ -74,3 +74,13 @@ test('check exits 2 when the server is not reachable', async () => {
     assert.equal(await run([url, '--out', out]), 2);
   } finally { process.stderr.write = err; }
 });
+
+test('--version and -v print the package version', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { readFileSync } = await import('node:fs');
+  const want = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  const bin = new URL('../bin/verify.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  for (const flag of ['--version', '-v']) {
+    assert.equal(execFileSync(process.execPath, [bin, flag], { encoding: 'utf8' }).trim(), want);
+  }
+});
