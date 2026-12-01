@@ -214,7 +214,7 @@ For a result tied to a specific build, publish the commit, spec, action run, ver
 
 - [x] MCP server · AI-drafted checklists · visual regression · multi-browser · GitHub Action · dsh plugin
 - [x] **Agent arena** — a public benchmark: give the same task to different agent setups, grade them in real browsers, publish the leaderboard
-- [ ] Spec recorder (browser extension: click through once → spec generated)
+- [~] Spec recorder: `dsh-verify record <url>` converts a Playwright codegen session into a spec (clicks, fills, presses, selects, checks, simple assertions; unsupported statements are listed, not rewritten). The converter is unit-tested on codegen's documented output shapes but not yet verified against a real interactive recording. A browser extension is not built.
 - [ ] Cloud runs + shareable report links + PR comments
 
 ## Related
