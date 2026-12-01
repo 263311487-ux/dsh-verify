@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.3 — 2026-12-01
+
+- Add `dsh-verify check --wait <ms>`: settle time after network idle before the page is judged (default 1000, allowed 1-60000; anything else exits 2). Errors that appear later than this window are still not seen, so raise it for pages that fail late.
+- Verification scope: covered by a new test (an error thrown after 3 s is caught with `--wait 4500`; invalid values exit 2) and a manual run against a local page. Pages that need login have not been tried.
+
 ## 0.13.2 — 2026-12-01
 
 - Fix: `dsh-verify --version` and `-v` now print the package version; before, `--version` printed the usage text.

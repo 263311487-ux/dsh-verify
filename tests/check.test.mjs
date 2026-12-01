@@ -84,3 +84,16 @@ test('--version and -v print the package version', async () => {
     assert.equal(execFileSync(process.execPath, [bin, flag], { encoding: 'utf8' }).trim(), want);
   }
 });
+
+test('--wait widens the settle window; invalid values exit 2', async () => {
+  const { s, url } = await serve((q, r) => r.end('<body>hi<script>setTimeout(() => { throw new Error("late"); }, 3000)</script></body>'));
+  try {
+    const out = await mkdtemp(join(tmpdir(), 'dshv-chk-'));
+    assert.equal(await run([url, '--wait', '4500', '--out', out]), 1);
+    const err = process.stderr.write;
+    process.stderr.write = () => true;
+    try {
+      for (const w of ['0', 'abc', '70000']) assert.equal(await run([url, '--wait', w]), 2);
+    } finally { process.stderr.write = err; }
+  } finally { s.close(); }
+});

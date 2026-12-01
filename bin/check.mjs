@@ -5,21 +5,27 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { runOne } from './verify.mjs';
 
-const HELP = `usage: dsh-verify check <url> [--out <dir>] [--browser chromium|firefox|webkit]
+const HELP = `usage: dsh-verify check <url> [--out <dir>] [--browser chromium|firefox|webkit] [--wait <ms>]
 
 Zero-config check of a running page, no spec file needed. Opens the URL in a real browser and fails on:
   uncaught page errors, console errors, failed or 4xx/5xx requests, or an empty page (no visible <body>).
 A screenshot and report.html are saved to --out (default: dsh-verify-out).
+--wait <ms>: settle time after network idle before judging the page (default 1000, 1-60000). Errors that appear later than this window are not seen.
 exit codes: 0 passed | 1 check failed | 2 environment/usage error
 A PASS covers only these generic checks; write a spec for app-specific behavior.
 `;
 
 function parse(args) {
-  const o = { url: null, out: 'dsh-verify-out', browser: 'chromium', help: false };
+  const o = { url: null, out: 'dsh-verify-out', browser: 'chromium', wait: 1000, help: false };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '--help') o.help = true;
     else if (a === '--out' || a === '--browser') { if (!args[i + 1]) return null; o[a.slice(2)] = args[++i]; }
+    else if (a === '--wait') {
+      const v = args[++i];
+      if (!/^[1-9]\d{0,4}$/.test(v || '') || Number(v) > 60000) return null;
+      o.wait = Number(v);
+    }
     else if (a.startsWith('-') || o.url) return null;
     else o.url = a;
   }
@@ -42,7 +48,7 @@ export async function main(args) {
       title: `check ${o.url}`,
       steps: [
         { action: 'goto', url: o.url },
-        { action: 'wait', ms: 1000, idle: true },
+        { action: 'wait', ms: o.wait, idle: true },
         { action: 'expect_not_empty' },
         { action: 'expect_console_errors', present: false },
         { action: 'expect_network_errors', present: false },
