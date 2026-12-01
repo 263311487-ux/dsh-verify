@@ -24,6 +24,7 @@ export const ACTION_DEFS = [
   { name: 'expect_value', fields: 'selector, value', llm: true },
   { name: 'expect_attribute', fields: 'selector, name, value (optional)', llm: true },
   { name: 'expect_response', fields: 'urlContains, method (optional), status (optional number; default any 2xx), bodyContains (optional), timeout (optional ms)', llm: true },
+  { name: 'expect_not_empty', fields: '(no fields) body has visible text or media; polls until timeout', llm: false },
   { name: 'capture_baseline', fields: 'name, selector (optional)', llm: false },
   { name: 'expect_screenshot', fields: 'name, selector (optional), threshold, maxDiffPixels, tolerance', llm: false },
 ];

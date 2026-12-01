@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.1 — 2026-12-01
+
+- Fix: `dsh-verify check` now fails on an empty page (a body with no visible text, image, canvas, svg, video, iframe or form control). Before, `<body></body>` passed, which contradicted the documented behaviour.
+- Fix: `check` exits 2 when the page cannot be loaded at all (navigation fails), as documented; before it exited 1, the same as a page with errors.
+- `check` now waits for network idle (at most 5 seconds) before its 1 second settle, so content that arrives shortly after load is judged in its final state. `wait` steps accept `"idle": true` for this.
+- Verification scope: covered by new tests (empty page, content rendered after 1.5 s, unreachable server) and a manual re-run against local http pages. Pages that need login, or render only after more than about 6 seconds, have not been tried. `--version` still prints usage instead of the version.
+
 ## 0.13.0 — 2026-12-01
 
 - Add `dsh-verify check <url>`: a zero-config smoke check of a running page, no spec needed. It fails on uncaught page errors, console errors, failed or 4xx/5xx requests, or an empty page, and saves a screenshot and report. Exit codes: 0 passed, 1 failed, 2 usage/environment error.

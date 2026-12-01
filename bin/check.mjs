@@ -42,8 +42,8 @@ export async function main(args) {
       title: `check ${o.url}`,
       steps: [
         { action: 'goto', url: o.url },
-        { action: 'wait', ms: 1000 },
-        { action: 'expect_visible', selector: 'body' },
+        { action: 'wait', ms: 1000, idle: true },
+        { action: 'expect_not_empty' },
         { action: 'expect_console_errors', present: false },
         { action: 'expect_network_errors', present: false },
         { action: 'screenshot', name: 'page' },
@@ -55,7 +55,7 @@ export async function main(args) {
     console.log(`\ndsh-verify check: ${r.ok ? 'PASS' : 'FAIL'} (${r.passed}/${r.total}) ${o.url}`);
     for (const f of r.failed) console.log(`  x ${f.action}${f.selector ? ' ' + f.selector : ''}: ${f.detail}`);
     if (r.report) console.log(`report: ${r.report}`);
-    process.exitCode = r.ok ? 0 : 1;
+    process.exitCode = r.failed.some((f) => f.action === 'goto') ? 2 : (r.ok ? 0 : 1);
   } catch (e) {
     console.error(`check: ${String((e && e.message) || e).split('\n')[0]}`);
     process.exitCode = 2;

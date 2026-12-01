@@ -212,7 +212,10 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
       stepStart = Date.now();
       try {
         if (a === 'goto') { await page.goto(step.url || base + (step.path || '/index.html'), { waitUntil: 'load' }); pass(step, page.url()); }
-        else if (a === 'wait') { await page.waitForTimeout(step.ms || 500); pass(step, `${step.ms || 500}ms`); }
+        else if (a === 'wait') {
+          if (step.idle) { await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {}); }
+          await page.waitForTimeout(step.ms || 500); pass(step, `${step.ms || 500}ms${step.idle ? ' (after network idle, max 5s)' : ''}`);
+        }
         else if (a === 'click') {
           const n = step.count || 1;
           for (let i = 0; i < n; i++) { await loc(page, step).first().click(); await page.waitForTimeout(80); }
@@ -240,6 +243,19 @@ export async function runOne(specPath, outDir, { headed, url, updateBaselines, b
             return vis === want;
           });
           (ok ? pass : fail)(step, `visible=${vis} want ${want}`);
+        }
+        else if (a === 'expect_not_empty') {
+          let info = '';
+          const ok = await poll(step.timeout, async () => {
+            info = await page.evaluate(() => {
+              const b = document.body;
+              if (!b) return 'no body';
+              if ((b.innerText || '').trim()) return '';
+              return b.querySelector('img,canvas,svg,video,iframe,input,button,textarea,select') ? '' : 'body has no visible text or media';
+            }).catch(() => 'page not readable');
+            return info === '';
+          });
+          (ok ? pass : fail)(step, ok ? 'page has content' : info);
         }
         else if (a === 'expect_count') {
           if (typeof step.count !== 'number') fail(step, 'expect_count needs a numeric "count"');
